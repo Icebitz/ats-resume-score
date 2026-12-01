@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Resume Score — ATS match &amp; writing review</title>
+  <meta name="description" content="Score a resume against a job description: ATS match, AI-writing check, and specific fixes." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231d1b18'/%3E%3Ctext x='16' y='23' font-family='Georgia' font-size='20' fill='%23f6f3ec' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <div>
+        <p class="kicker">Applicant tracking review</p>
+        <h1>Resume Score</h1>
+      </div>
+      <p class="masthead-note">Paste a resume and a job description to get an ATS match score, an AI-writing check, and a list of specific fixes.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="inputs" aria-label="Inputs">
+      <div class="field">
+        <div class="field-head">
+          <label for="resume"><span class="num">01</span> Resume</label>
+          <div class="field-tools">
+            <span class="count" id="resume-count">0 words</span>
+            <label class="btn btn-small btn-ghost" for="resume-file">Upload .pdf / .docx / .txt</label>
+            <input type="file" id="resume-file" accept=".pdf,.docx,.txt,.md,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
+          </div>
+        </div>
+        <textarea id="resume" spellcheck="false" placeholder="Paste the full text of your resume…"></textarea>
+        <p class="field-status" id="file-status" role="status"></p>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="jd"><span class="num">02</span> Job description</label>
+          <div class="field-tools"><span class="count" id="jd-count">0 words</span></div>
+        </div>
+        <textarea id="jd" spellcheck="false" placeholder="Paste the job posting, including requirements and nice-to-haves…"></textarea>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-primary" id="run" type="button">Score resume</button>
+        <button class="btn" id="sample" type="button">Load example</button>
+        <button class="btn btn-ghost" id="clear" type="button">Clear</button>
+        <p class="privacy">Runs entirely in your browser. Nothing is uploaded. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to score.</p>
+      </div>
+      <p class="error" id="error" role="alert" hidden></p>
+    </section>
+
+    <section id="results" class="results" hidden aria-live="polite">
+      <div class="results-head">
+        <h2>Report</h2>
+        <button class="btn btn-small btn-ghost" id="print" type="button">Print report</button>
+      </div>
+
+      <div class="scorecard">
+        <div class="score-block" id="ats-block"></div>
+        <div class="score-block" id="ai-block"></div>
+        <dl class="facts" id="facts"></dl>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Report sections">
+        <button role="tab" id="tab-breakdown" aria-controls="panel-breakdown" aria-selected="true">Breakdown</button>
+        <button role="tab" id="tab-keywords" aria-controls="panel-keywords" aria-selected="false">Keywords</button>
+        <button role="tab" id="tab-improve" aria-controls="panel-improve" aria-selected="false">Improve <span class="tab-count" id="count-improve"></span></button>
+        <button role="tab" id="tab-humanize" aria-controls="panel-humanize" aria-selected="false">Humanize <span class="tab-count" id="count-humanize"></span></button>
+        <button role="tab" id="tab-annotated" aria-controls="panel-annotated" aria-selected="false">Annotated resume</button>
+      </div>
+
+      <div class="panel" role="tabpanel" id="panel-breakdown" aria-labelledby="tab-breakdown"></div>
+      <div class="panel" role="tabpanel" id="panel-keywords" aria-labelledby="tab-keywords" hidden></div>
+      <div class="panel" role="tabpanel" id="panel-improve" aria-labelledby="tab-improve" hidden></div>
+      <div class="panel" role="tabpanel" id="panel-humanize" aria-labelledby="tab-humanize" hidden></div>
+      <div class="panel" role="tabpanel" id="panel-annotated" aria-labelledby="tab-annotated" hidden></div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <p>Scores are estimates. Real ATS products differ, and the AI-writing check looks for stylistic patterns; it is not proof of authorship. Only add skills you genuinely have.</p>
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
