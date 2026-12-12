@@ -28,11 +28,22 @@ Any static file server works too, since the app is plain HTML, CSS, and ES modul
 
 **AI-writing likelihood** combines six stylistic signals: stock vocabulary ("spearheaded", "seamless", "proven track record"), uniform sentence length, ", ensuring …" endings, low specificity, ornate bullet openers, and em-dashes / rule-of-three lists. It is a pattern check, not proof of authorship.
 
+## Tailoring
+
+**Raise ATS score** rewrites the resume in the browser and shows the score before and after.
+
+- Standard headings, a summary built from the dates and quantified bullets already on the resume, and stronger verb openers
+- The posting's wording when a bullet already describes that work (a faster page load can be named "web performance")
+- Skills you check yourself, added only to the Skills list
+
+Employers, dates, degrees, and numbers are left as written. A skill is not inserted unless the resume already shows that work, or you check it. Read the draft before using it.
+
 ## Layout
 
 - `js/parse.js`: resume sections and bullets, job-description structure, years, education
 - `js/skills.js`: skill dictionary and matcher
 - `js/ats.js`: ATS scoring
+- `js/optimize.js`: resume draft that raises the ATS score
 - `js/ai-detect.js`: AI-writing signals and plain-language rewrite drafts
 - `js/recommend.js`: prioritized recommendations and weak-bullet review
 - `js/main.js`: UI

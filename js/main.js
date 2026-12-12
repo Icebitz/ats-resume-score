@@ -1,4 +1,7 @@
 import { analyze } from './analyze.js';
+import { detectAi } from './ai-detect.js';
+import { optimizeResume } from './optimize.js';
+import { downloadBlob, resumeFilename, resumeToDocx, resumeToPdf } from './export.js';
 import { SAMPLE_JD, SAMPLE_RESUME } from './sample.js';
 import { BULLET_ISSUES } from './recommend.js';
 import { escapeHtml as esc, wordCount } from './text.js';
@@ -11,7 +14,8 @@ const STORE_KEY = 'resume-score:v1';
 const $ = (sel) => document.querySelector(sel);
 const els = {
   resume: $('#resume'), jd: $('#jd'), run: $('#run'), sample: $('#sample'), clear: $('#clear'), file: $('#resume-file'),
-  fileStatus: $('#file-status'), error: $('#error'), results: $('#results'), resumeCount: $('#resume-count'), jdCount: $('#jd-count'),
+  resumeField: $('#resume-field'), fileStatus: $('#file-status'), readProgress: $('#read-progress'), readFill: $('#read-progress-fill'),
+  error: $('#error'), results: $('#results'), resumeCount: $('#resume-count'), jdCount: $('#jd-count'),
 };
 
 // ------------------------------------------------------------------ helpers
@@ -160,7 +164,7 @@ function renderImprove({ ats, advice }) {
 
   const skillHint = advice.suggestSkill ? ` using <code>${esc(advice.suggestSkill)}</code>` : '';
   $('#panel-improve').innerHTML = `
-    <p class="panel-intro">Ranked by how much each fix should move your score or a recruiter's read of your resume. Work from the top.</p>
+    <p class="panel-intro">Ranked by how much each fix should move your score or a recruiter's read of your resume. Work from the top, or <button type="button" class="btn btn-small btn-accent" id="raise-inline">open Raise</button> for a tailored draft.</p>
     <div class="subsection">${recs ? `<ol class="recs">${recs}</ol>` : '<p class="empty">Nothing significant to fix. Nice work.</p>'}</div>
     <div class="subsection">
       <h3>Weakest bullets</h3>
@@ -263,9 +267,11 @@ function renderAnnotated(text, { ats, ai }) {
 
 // ------------------------------------------------------------------ tabs
 
-const tabs = [...document.querySelectorAll('[role="tab"]')];
+const reportTabs = [...document.querySelectorAll('#report-tabs [role="tab"]')];
+const stepTabs = [...document.querySelectorAll('#steps [role="tab"]')];
+
 function selectTab(tab, focus = false) {
-  tabs.forEach((t) => {
+  reportTabs.forEach((t) => {
     const on = t === tab;
     t.setAttribute('aria-selected', String(on));
     t.tabIndex = on ? 0 : -1;
@@ -274,13 +280,120 @@ function selectTab(tab, focus = false) {
   if (focus) tab.focus();
   animateMeters(document.getElementById(tab.getAttribute('aria-controls')));
 }
-tabs.forEach((t, idx) => {
+reportTabs.forEach((t, idx) => {
   t.addEventListener('click', () => selectTab(t));
   t.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowRight') selectTab(tabs[(idx + 1) % tabs.length], true);
-    if (e.key === 'ArrowLeft') selectTab(tabs[(idx - 1 + tabs.length) % tabs.length], true);
+    if (e.key === 'ArrowRight') selectTab(reportTabs[(idx + 1) % reportTabs.length], true);
+    if (e.key === 'ArrowLeft') selectTab(reportTabs[(idx - 1 + reportTabs.length) % reportTabs.length], true);
   });
 });
+
+function selectStep(tab, focus = false) {
+  stepTabs.forEach((t) => {
+    const on = t === tab;
+    t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+  });
+  if (focus) tab.focus();
+  if (tab.id === 'step-tab-raise') openRaise();
+}
+stepTabs.forEach((t, idx) => {
+  t.addEventListener('click', () => selectStep(t));
+  t.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') selectStep(stepTabs[(idx + 1) % stepTabs.length], true);
+    if (e.key === 'ArrowLeft') selectStep(stepTabs[(idx - 1 + stepTabs.length) % stepTabs.length], true);
+  });
+});
+
+// ------------------------------------------------------------------ tailor
+
+let tailor = null;
+let lastResult = null;
+const GROUP_LABEL = { required: 'Required', preferred: 'Preferred', soft: 'Soft skill' };
+
+function inputsText() {
+  return {
+    resume: els.resume.value.replace(/\r\n?/g, '\n'),
+    jd: els.jd.value.replace(/\r\n?/g, '\n'),
+  };
+}
+
+function enoughText(resumeText, jdText) {
+  if (wordCount(resumeText) < 40) return 'Paste your full resume first. It needs at least 40 words to score.';
+  if (wordCount(jdText) < 25) return 'Paste the full job description. It needs at least 25 words to compare against.';
+  return '';
+}
+
+function showRaiseEmpty() {
+  $('#raise-empty').hidden = false;
+  $('#raise-settings').hidden = true;
+  $('#raise-output-empty').hidden = false;
+  $('#raise-output').hidden = true;
+}
+
+function paintTailor(aiBefore) {
+  if (aiBefore) tailor.aiBefore = aiBefore;
+  const report = optimizeResume(tailor.resume, tailor.jd, { includeSkills: [...tailor.include] });
+  tailor.report = report;
+  const aiAfter = detectAi(report.text);
+  const gain = report.after.total - report.before.total;
+  const gainText = report.reverted
+    ? 'Score unchanged. The rewrite would have lowered it, so this is your original resume.'
+    : gain > 0
+      ? `Up ${gain} point${gain === 1 ? '' : 's'} on this checker.`
+      : 'The score did not move. The remaining gap is skills this resume never shows.';
+  const checked = tailor.include.size
+    ? ` ${tailor.include.size} checked skill${tailor.include.size === 1 ? '' : 's'} added to the Skills list only.`
+    : '';
+  const aiNote = tailor.aiBefore?.aiScore != null && aiAfter.aiScore != null
+    ? `AI-writing likelihood ${tailor.aiBefore.aiScore}% → ${aiAfter.aiScore}%.`
+    : '';
+  const deltas = report.before.components.map((c) => {
+    const next = report.after.components.find((x) => x.key === c.key);
+    if (c.score == null || next?.score == null || c.score === next.score) return '';
+    const diff = next.score - c.score;
+    return `<li><span>${esc(c.label)}</span><b class="${diff > 0 ? 'up' : 'down'}">${c.score} → ${next.score} (${diff > 0 ? '+' : ''}${diff})</b></li>`;
+  }).join('');
+  const edits = report.changes.length
+    ? `<ul class="edits">${report.changes.map((c) => `<li>
+        <span class="label">${esc(c.kind)}</span>
+        <h4>${esc(c.title)}</h4>
+        ${c.before ? `<p class="quote">${esc(c.before)}</p><p class="after-line">${esc(c.after || '')}</p>` : ''}
+        ${c.note ? `<p class="hint">${esc(c.note)}</p>` : ''}
+      </li>`).join('')}</ul>`
+    : '<p class="empty">No wording changes.</p>';
+  const gaps = report.gaps.filter((g) => !g.added || tailor.include.has(g.name));
+  const gapHtml = gaps.length
+    ? `<div class="gap-list">${gaps.map((g) => `<label class="gap"><input type="checkbox" name="gap-skill" value="${esc(g.name)}"${tailor.include.has(g.name) ? ' checked' : ''} />${esc(g.name)} <small>${esc(GROUP_LABEL[g.group] || g.group)}</small></label>`).join('')}</div>`
+    : '<p class="empty">Every skill this posting names is already in the draft.</p>';
+  const scored = lastResult?.result;
+  const hard = scored ? scored.ats.skills.filter((s) => !s.soft) : [];
+  const matched = hard.filter((s) => s.matched).length;
+
+  $('#raise-reported').innerHTML = `
+    <div class="reported-row"><span class="score-label">ATS match</span><span class="reported-num">${report.before.total}</span></div>
+    <div class="reported-row"><span class="score-label">AI-writing</span><span class="reported-num">${scored?.ai.aiScore == null ? '\u2014' : `${scored.ai.aiScore}%`}</span></div>
+    <div class="reported-row"><span class="score-label">Skills matched</span><span class="reported-num">${hard.length ? `${matched} / ${hard.length}` : '\u2014'}</span></div>`;
+  $('#raise-gaps').innerHTML = gapHtml;
+  $('#raise-deltas').innerHTML = deltas ? `<ul class="deltas">${deltas}</ul>` : '';
+  $('#raise-edits').innerHTML = `
+    <div class="subsection">
+      <h3>What changed</h3>
+      <p class="hint">Read these before you use the draft. A few lines borrow the posting’s term for work you already described.</p>
+      ${edits}
+    </div>`;
+  $('#opt-after').textContent = String(report.after.total);
+  $('#opt-gain').textContent = gainText + checked;
+  $('#opt-ai').textContent = aiNote;
+  $('#opt-ai').hidden = !aiNote;
+  $('#opt-preview').value = report.text;
+  $('#opt-status').textContent = '';
+  $('#raise-empty').hidden = true;
+  $('#raise-settings').hidden = false;
+  $('#raise-output-empty').hidden = true;
+  $('#raise-output').hidden = false;
+}
 
 // ------------------------------------------------------------------ run
 
@@ -289,11 +402,10 @@ function showError(msg) {
   els.error.hidden = !msg;
 }
 
-function run() {
-  const resumeText = els.resume.value.replace(/\r\n?/g, '\n');
-  const jdText = els.jd.value.replace(/\r\n?/g, '\n');
-  if (wordCount(resumeText) < 40) return showError('Paste your full resume first. It needs at least 40 words to score.');
-  if (wordCount(jdText) < 25) return showError('Paste the full job description. It needs at least 25 words to compare against.');
+function computeScore() {
+  const { resume: resumeText, jd: jdText } = inputsText();
+  const problem = enoughText(resumeText, jdText);
+  if (problem) return showError(problem);
   showError('');
 
   let result;
@@ -301,7 +413,8 @@ function run() {
     result = analyze(resumeText, jdText);
   } catch (err) {
     console.error(err);
-    return showError(`Something went wrong while analyzing: ${err.message}`);
+    showError(`Something went wrong while analyzing: ${err.message}`);
+    return false;
   }
 
   renderScorecard(result);
@@ -312,9 +425,56 @@ function run() {
   renderAnnotated(resumeText, result);
 
   els.results.hidden = false;
+  $('#results-empty').hidden = true;
   animateMeters($('.scorecard'));
-  selectTab(tabs[0]);
-  els.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  selectTab(reportTabs[0]);
+  if (!tailor || tailor.resume !== resumeText || tailor.jd !== jdText) {
+    tailor = null;
+    showRaiseEmpty();
+  }
+  lastResult = { resume: resumeText, jd: jdText, result };
+  return true;
+}
+
+function run() {
+  if (!computeScore()) return;
+  selectStep($('#step-tab-score'));
+  els.results.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function openRaise() {
+  const { resume: resumeText, jd: jdText } = inputsText();
+  if (enoughText(resumeText, jdText)) {
+    showRaiseEmpty();
+    return;
+  }
+  if (!lastResult || lastResult.resume !== resumeText || lastResult.jd !== jdText) {
+    if (!computeScore()) {
+      showRaiseEmpty();
+      return;
+    }
+  }
+  const same = tailor && tailor.resume === resumeText && tailor.jd === jdText && tailor.report;
+  if (same) return;
+  tailor = { resume: resumeText, jd: jdText, include: new Set() };
+  try {
+    paintTailor(lastResult.result.ai);
+  } catch (err) {
+    console.error(err);
+    showRaiseEmpty();
+    showError(`Something went wrong while tailoring: ${err.message}`);
+  }
+}
+
+function raise() {
+  const { resume: resumeText, jd: jdText } = inputsText();
+  const problem = enoughText(resumeText, jdText);
+  if (problem) {
+    showError(problem);
+    selectStep($('#step-tab-score'));
+    return;
+  }
+  selectStep($('#step-tab-raise'));
 }
 
 // ------------------------------------------------------------------ files
@@ -323,52 +483,160 @@ function loadScript(src) {
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = src;
+    s.async = true;
     s.onload = resolve;
     s.onerror = () => reject(new Error('Could not load the document reader. Check your connection.'));
     document.head.append(s);
   });
 }
 
-async function pdfToText(file) {
-  const pdfjs = await import(PDFJS);
-  pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
-  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
-  const pages = [];
-  for (let p = 1; p <= doc.numPages; p++) {
-    const content = await (await doc.getPage(p)).getTextContent();
-    const lines = [];
-    let line = '';
-    for (const item of content.items) {
-      line += item.str;
-      if (item.hasEOL) { lines.push(line); line = ''; }
-    }
-    if (line) lines.push(line);
-    pages.push(lines.map((l) => l.replace(/\s+$/, '')).join('\n'));
+// The PDF reader is large. Start it before the file dialog so the upload itself is not waiting on the network.
+let pdfjsReady;
+function loadPdfjs() {
+  if (!pdfjsReady) {
+    pdfjsReady = import(PDFJS).then((pdfjs) => {
+      pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+      return pdfjs;
+    }).catch((err) => {
+      pdfjsReady = null;
+      throw err;
+    });
   }
-  return pages.join('\n\n').replace(/\n{3,}/g, '\n\n');
+  return pdfjsReady;
 }
 
-async function docxToText(file) {
-  if (!window.mammoth) await loadScript(MAMMOTH);
-  const { value } = await window.mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+let mammothReady;
+function loadMammoth() {
+  if (window.mammoth) return Promise.resolve();
+  mammothReady ??= loadScript(MAMMOTH).catch((err) => {
+    mammothReady = null;
+    throw err;
+  });
+  return mammothReady;
+}
+
+function prefetchReaders() {
+  loadPdfjs().catch(() => {});
+  loadMammoth().catch(() => {});
+}
+
+function readArrayBuffer(file, onRatio) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onprogress = (e) => { if (e.lengthComputable && e.total) onRatio(e.loaded / e.total); };
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('Could not read that file.'));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function readAsText(file, onRatio) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onprogress = (e) => { if (e.lengthComputable && e.total) onRatio(e.loaded / e.total); };
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('Could not read that file.'));
+    reader.readAsText(file);
+  });
+}
+
+function itemsToText(items) {
+  const lines = [];
+  let line = '';
+  for (const item of items) {
+    line += item.str;
+    if (item.hasEOL) { lines.push(line); line = ''; }
+  }
+  if (line) lines.push(line);
+  return lines.map((l) => l.replace(/\s+$/, '')).join('\n');
+}
+
+async function pdfToText(file, onProgress) {
+  onProgress(0.02, 'Loading PDF reader…');
+  const pdfjs = await loadPdfjs();
+  onProgress(0.08, 'Reading file…');
+  const data = await readArrayBuffer(file, (ratio) => onProgress(0.08 + ratio * 0.17, 'Reading file…'));
+  onProgress(0.28, 'Opening PDF…');
+  // Fonts are only needed to draw the page. Skipping them is the main speedup for text extraction.
+  const doc = await pdfjs.getDocument({
+    data,
+    disableFontFace: true,
+    disableRange: true,
+    disableStream: true,
+    disableAutoFetch: true,
+    isEvalSupported: false,
+    useSystemFonts: false,
+    verbosity: 0,
+  }).promise;
+  const n = doc.numPages;
+  const pages = new Array(n);
+  let cursor = 0;
+  let done = 0;
+  try {
+    const workers = Math.min(4, n);
+    async function takePage() {
+      while (cursor < n) {
+        const index = cursor++;
+        const page = await doc.getPage(index + 1);
+        const content = await page.getTextContent({ includeMarkedContent: false });
+        pages[index] = itemsToText(content.items);
+        page.cleanup();
+        done += 1;
+        onProgress(0.3 + (done / n) * 0.7, n > 1 ? `Reading page ${done} of ${n}…` : 'Reading page…');
+      }
+    }
+    await Promise.all(Array.from({ length: workers }, takePage));
+    return pages.join('\n\n').replace(/\n{3,}/g, '\n\n');
+  } finally {
+    await doc.destroy().catch(() => {});
+  }
+}
+
+async function docxToText(file, onProgress) {
+  onProgress(0.05, 'Loading Word reader…');
+  await loadMammoth();
+  onProgress(0.25, 'Reading file…');
+  const data = await readArrayBuffer(file, (ratio) => onProgress(0.25 + ratio * 0.4, 'Reading file…'));
+  onProgress(0.75, 'Extracting text…');
+  const { value } = await window.mammoth.extractRawText({ arrayBuffer: data });
+  onProgress(1, 'Extracting text…');
   return value.replace(/\n{3,}/g, '\n\n');
 }
 
-async function readFile(file) {
+async function readFile(file, onProgress) {
   const ext = file.name.split('.').pop().toLowerCase();
-  if (ext === 'pdf') return pdfToText(file);
-  if (ext === 'docx') return docxToText(file);
+  if (ext === 'pdf') return pdfToText(file, onProgress);
+  if (ext === 'docx') return docxToText(file, onProgress);
   if (ext === 'doc') throw new Error('Old .doc files are not supported. Save as .docx or PDF.');
-  return file.text();
+  onProgress(0.15, 'Reading file…');
+  const text = await readAsText(file, (ratio) => onProgress(0.15 + ratio * 0.85, 'Reading file…'));
+  onProgress(1, 'Reading file…');
+  return text;
+}
+
+function setReadProgress(fraction, message) {
+  const pct = Math.max(0, Math.min(100, Math.round(fraction * 100)));
+  els.readProgress.hidden = false;
+  els.readFill.style.width = `${pct}%`;
+  els.readProgress.setAttribute('aria-valuenow', String(pct));
+  if (message) els.fileStatus.textContent = message;
+}
+
+function clearReadProgress() {
+  els.readProgress.hidden = true;
+  els.readFill.style.width = '0';
+  els.readProgress.setAttribute('aria-valuenow', '0');
 }
 
 els.file.addEventListener('change', async () => {
   const file = els.file.files[0];
   if (!file) return;
   els.fileStatus.classList.remove('is-error');
-  els.fileStatus.textContent = `Reading ${file.name}\u2026`;
+  els.resumeField.classList.add('is-reading');
+  els.file.disabled = true;
+  setReadProgress(0, `Reading ${file.name}…`);
   try {
-    const text = (await readFile(file)).trim();
+    const text = (await readFile(file, setReadProgress)).trim();
     if (!text) throw new Error('No text found. If this is a scanned PDF, an ATS cannot read it either; export a text-based PDF.');
     els.resume.value = text;
     els.fileStatus.textContent = `Loaded ${file.name}. Check the text below; this is roughly what an ATS sees.`;
@@ -377,9 +645,18 @@ els.file.addEventListener('change', async () => {
     els.fileStatus.classList.add('is-error');
     els.fileStatus.textContent = err.message;
   } finally {
+    els.resumeField.classList.remove('is-reading');
+    els.file.disabled = false;
     els.file.value = '';
+    clearReadProgress();
   }
 });
+
+const uploadLabel = document.querySelector('label[for="resume-file"]');
+uploadLabel?.addEventListener('pointerenter', prefetchReaders, { once: true });
+uploadLabel?.addEventListener('focus', prefetchReaders, { once: true });
+if ('requestIdleCallback' in window) requestIdleCallback(() => prefetchReaders());
+else setTimeout(prefetchReaders, 300);
 
 // ------------------------------------------------------------------ state
 
@@ -395,20 +672,88 @@ function onInput() {
 
 els.resume.addEventListener('input', onInput);
 els.jd.addEventListener('input', onInput);
-els.run.addEventListener('click', run);
+els.run.addEventListener('click', () => run());
 els.sample.addEventListener('click', () => { els.resume.value = SAMPLE_RESUME; els.jd.value = SAMPLE_JD; onInput(); run(); });
 els.clear.addEventListener('click', () => {
   els.resume.value = '';
   els.jd.value = '';
   els.results.hidden = true;
+  $('#results-empty').hidden = false;
+  lastResult = null;
+  tailor = null;
+  showRaiseEmpty();
+  selectStep($('#step-tab-score'));
   els.fileStatus.textContent = '';
+  els.fileStatus.classList.remove('is-error');
+  clearReadProgress();
   showError('');
   onInput();
   els.resume.focus();
 });
+$('#goto-score').addEventListener('click', () => selectStep($('#step-tab-score')));
 $('#print').addEventListener('click', () => window.print());
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) run(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id !== 'opt-preview' && $('#step-raise').hidden) run();
+});
+document.addEventListener('change', (e) => {
+  if (e.target.name !== 'gap-skill' || !tailor) return;
+  if (e.target.checked) tailor.include.add(e.target.value);
+  else tailor.include.delete(e.target.value);
+  paintTailor();
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'opt-preview' || !tailor?.report) return;
+  let next;
+  try { next = analyze(e.target.value, tailor.jd); } catch { return; }
+  const gain = next.ats.total - tailor.report.before.total;
+  const after = $('#opt-after');
+  const note = $('#opt-gain');
+  const status = $('#opt-status');
+  if (after) after.textContent = String(next.ats.total);
+  if (note) note.textContent = gain > 0 ? `Up ${gain} point${gain === 1 ? '' : 's'} on this checker, including your edits.` : `Raised resume scores ${next.ats.total} after your edits.`;
+  const aiEl = $('#opt-ai');
+  if (aiEl && tailor.aiBefore?.aiScore != null) {
+    const aiAfter = detectAi(e.target.value);
+    aiEl.hidden = aiAfter.aiScore == null;
+    aiEl.textContent = aiAfter.aiScore == null ? '' : `AI-writing likelihood ${tailor.aiBefore.aiScore}% → ${aiAfter.aiScore}%.`;
+  }
+  if (status) status.textContent = e.target.value === tailor.report.text ? '' : 'Score updated for your edits. Checking a skill rebuilds the draft from the original resume.';
+});
 document.addEventListener('click', async (e) => {
+  if (e.target.closest('#raise-report, #raise-inline')) { raise(); return; }
+  if (e.target.closest('#use-optimized')) {
+    const text = $('#opt-preview')?.value;
+    if (!text) return;
+    els.resume.value = text;
+    onInput();
+    run();
+    return;
+  }
+  const saveBtn = e.target.closest('#save-docx, #save-pdf');
+  if (saveBtn) {
+    const text = $('#opt-preview')?.value || '';
+    if (!text.trim()) return;
+    const kind = saveBtn.id === 'save-docx' ? 'docx' : 'pdf';
+    const label = saveBtn.textContent;
+    try {
+      const blob = kind === 'docx' ? resumeToDocx(text) : resumeToPdf(text);
+      downloadBlob(blob, resumeFilename(text, kind));
+      saveBtn.textContent = 'Saved';
+    } catch (err) {
+      console.error(err);
+      showError(`Could not save the resume: ${err.message}`);
+      return;
+    }
+    setTimeout(() => { saveBtn.textContent = label; }, 1400);
+    return;
+  }
+  if (e.target.closest('#copy-optimized')) {
+    const btn = e.target.closest('#copy-optimized');
+    const text = $('#opt-preview')?.value || '';
+    try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; } catch { btn.textContent = 'Copy failed'; }
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+    return;
+  }
   const btn = e.target.closest('[data-copy]');
   if (!btn) return;
   const src = document.getElementById(btn.dataset.copy);

@@ -11,7 +11,7 @@ const RESUME_HEADINGS = [
   ['other', /^(publications|volunteer(ing)?( experience)?|languages|interests|activities|leadership|references|additional( information)?)$/],
 ];
 
-function headingKey(line) {
+export function headingKey(line) {
   const t = line.replace(/[:\-–—_=*#|]+$/g, '').replace(/^[#*\s]+/, '').trim().toLowerCase();
   if (!t || t.split(/\s+/).length > 5 || /[.!?,]$/.test(t)) return null;
   for (const [key, re] of RESUME_HEADINGS) if (re.test(t)) return key;
