@@ -3,11 +3,12 @@ export const BULLET_ISSUES = {
   'weak-opener': 'Weak opening: start with what you did ("Built", "Cut", "Led")',
   'no-action-verb': 'Does not open with an action verb',
   passive: 'Passive voice: make yourself the subject',
-  'too-long': 'Too long: split it or trim to two lines',
-  'too-short': 'Too thin: add the context and the result',
+  'too-long': 'Too long: split it or trim to about 30 words',
+  'too-short': 'Too thin: add the context and the result (about 8 words or more)',
+  'first-person': 'First person: drop “I”, “my”, and “me”, and start with the action',
 };
 
-const ISSUE_WEIGHT = { 'no-metric': 2, 'weak-opener': 2, 'no-action-verb': 1, passive: 1, 'too-long': 1, 'too-short': 1 };
+const ISSUE_WEIGHT = { 'no-metric': 2, 'weak-opener': 2, 'no-action-verb': 1, passive: 1, 'too-long': 1, 'too-short': 1, 'first-person': 2 };
 const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 };
 
 export function recommend(ats, ai) {
@@ -17,7 +18,8 @@ export function recommend(ats, ai) {
   const hard = ats.skills.filter((s) => !s.soft);
   const missingReq = hard.filter((s) => !s.matched && s.group === 'required');
   const missingPref = hard.filter((s) => !s.matched && s.group === 'preferred');
-  const listedOnly = hard.filter((s) => s.matched && s.onlyInSkills);
+  const listedOnly = hard.filter((s) => s.evidence === 'list');
+  const summaryOnly = hard.filter((s) => s.evidence === 'context');
   const missingSoft = ats.skills.filter((s) => s.soft && !s.matched);
 
   if (missingReq.length) {
@@ -32,8 +34,13 @@ export function recommend(ats, ai) {
   }
   if (listedOnly.length) {
     add('medium', 'Evidence', 'Back up skills that only appear in your Skills list',
-      'Recruiters and newer ATS systems weigh skills higher when they appear in context. Name each one in an experience or project bullet that shows what you did with it.',
+      'A skills-list mention counts about half. Name each one in an experience or project bullet that shows what you did with it.',
       listedOnly.map((s) => s.name));
+  }
+  if (summaryOnly.length) {
+    add('medium', 'Evidence', 'Show summary skills inside a bullet',
+      'These skills are named in the profile or summary and nowhere in experience. A bullet that shows the work counts more than a sentence at the top.',
+      summaryOnly.map((s) => s.name));
   }
 
   const missingPhrases = ats.phrases.filter((p) => p.status === 'missing');
@@ -50,7 +57,10 @@ export function recommend(ats, ai) {
       partialPhrases.map((p) => p.phrase));
   }
 
-  if (ats.title && ats.title.score < 70) {
+  if (ats.title?.inResume && !ats.title.inHeadline) {
+    add('medium', 'Title', `Move "${ats.title.title}" into the headline or summary`,
+      'The title is on the resume, but searches often look at the top. Put the closest honest version in the headline or the first line of the summary.');
+  } else if (ats.title && ats.title.score < 70) {
     add(ats.title.score < 45 ? 'high' : 'medium', 'Title', `Echo the target title "${ats.title.title}"`,
       `Recruiters often search by job title. If it honestly describes you, put "${ats.title.title}" (or the closest true version) in your headline or the first line of your summary.${ats.title.missingWords.length ? ` Missing words: ${ats.title.missingWords.join(', ')}.` : ''}`);
   }

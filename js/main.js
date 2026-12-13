@@ -68,7 +68,7 @@ function renderScorecard({ ats, ai, advice }) {
     <div class="score-line"><span class="score-num" id="ats-num">0</span><span class="score-of">/ 100</span></div>
     <p class="verdict ${ats.band.key}">${esc(ats.band.label)}</p>
     ${meter(ats.total, ats.band.key, { label: 'ATS match score', scale: ['0', '25', '50', '75', '100'] })}
-    <p class="score-sub">Weighted across eight factors. Aim for 75 or higher before applying.</p>`;
+    <p class="score-sub">Eight factors. A skill in a bullet counts more than the same word in a list. Aim for 75 or higher before applying.</p>`;
 
   const aiKnown = ai.aiScore != null;
   $('#ai-block').innerHTML = `
@@ -102,17 +102,19 @@ function renderBreakdown({ ats }) {
       return `<div class="row na">
         <span class="row-name">${esc(c.label)}</span><span class="row-weight">${c.weight}%</span>
         <div class="na-track"></div><span class="row-score">n/a</span>
-        <p class="row-note">${esc(c.note)}. Weight redistributed.</p></div>`;
+        <p class="row-note">${esc(c.note)}. Weight redistributed.</p>
+        ${c.standard ? `<p class="row-standard">${esc(c.standard)}</p>` : ''}</div>`;
     }
     return `<div class="row">
       <span class="row-name">${esc(c.label)}</span><span class="row-weight">${c.weight}%</span>
       ${meter(c.score, toneFor(c.score), { label: c.label, small: true })}
       <span class="row-score">${c.score}</span>
-      <p class="row-note">${esc(c.note)}</p></div>`;
+      <p class="row-note">${esc(c.note)}</p>
+      ${c.standard ? `<p class="row-standard">${esc(c.standard)}</p>` : ''}</div>`;
   }).join('');
 
   $('#panel-breakdown').innerHTML = `
-    <p class="panel-intro">How the ${ats.total}/100 is built. Each factor is scored 0–100 and weighted. Factors the job description doesn't mention are left out rather than counted against you.</p>
+    <p class="panel-intro">How the ${ats.total}/100 is built. Each factor is scored 0–100 against a hiring standard, then weighted. A factor the job description never mentions is left out.</p>
     <div class="subsection"><div class="rows">${rows}</div></div>`;
 }
 
@@ -124,7 +126,7 @@ function renderReadability({ ats }) {
     return `<li class="${state}"><span>${esc(c.label)}</span>${tip}</li>`;
   }).join('');
   $('#panel-readability').innerHTML = `
-    <p class="panel-intro">${passed} of ${ats.format.checks.length} parsing checks passed. These decide whether an applicant tracking system can read the resume as contact details, headings, dates, and bullets.</p>
+    <p class="panel-intro">${passed} of ${ats.format.checks.length} checks passed. These cover what a parser can read and what a recruiter expects to find in a conventional resume: contact details, a short summary, headings, dates, and bullets.</p>
     <ul class="checks">${checks}</ul>`;
 }
 
@@ -135,7 +137,8 @@ function renderKeywords({ ats }) {
       <div class="kw-head"><h4>${esc(title)}</h4><p>${esc(desc)}</p></div>
       <div class="chips">${items.length ? items.join('') : '<span class="empty">None in this posting.</span>'}</div>
     </div>`;
-  const skillChip = (s) => chip(s.name, s.matched ? 'matched' : 'missing', s.matched && s.onlyInSkills ? 'skills list only' : '');
+  const evidenceNote = { list: 'skills list only', context: 'summary only', other: 'not in experience' };
+  const skillChip = (s) => chip(s.name, s.matched ? 'matched' : 'missing', evidenceNote[s.evidence] || '');
   const order = (a, b) => Number(a.matched) - Number(b.matched) || b.importance - a.importance;
 
   $('#panel-keywords').innerHTML = `
@@ -146,7 +149,7 @@ function renderKeywords({ ats }) {
     ${group('Core skills', 'From the main body and requirements', hard.filter((s) => s.group === 'required').sort(order).map(skillChip))}
     ${group('Preferred skills', 'Nice-to-haves and bonus points', hard.filter((s) => s.group === 'preferred').sort(order).map(skillChip))}
     ${group('Soft skills', 'Show these through examples', ats.skills.filter((s) => s.soft).sort(order).map(skillChip))}
-    ${group('Recurring terms', 'Other words and phrases the posting repeats', [...ats.phrases].sort((a, b) => ['missing', 'partial', 'matched'].indexOf(a.status) - ['missing', 'partial', 'matched'].indexOf(b.status)).map((p) => chip(p.phrase, p.status)))}
+    ${group('Recurring terms', 'Other words and phrases the posting repeats. Full credit when they appear in the summary or in bullets.', [...ats.phrases].sort((a, b) => ['missing', 'partial', 'matched'].indexOf(a.status) - ['missing', 'partial', 'matched'].indexOf(b.status)).map((p) => chip(p.phrase, p.status, p.placement === 'aside' ? 'not in experience' : '')))}
     ${group('Other skills on your resume', 'Not requested here; keep the ones that support this role', ats.extraSkills.map((n) => chip(n, 'plain')))}`;
 }
 
@@ -908,3 +911,20 @@ try {
   if (saved) { els.resume.value = saved.resume || ''; els.jd.value = saved.jd || ''; }
 } catch { /* ignore corrupt storage */ }
 onInput();
+
+const MODE_KEY = 'resume-score:theme';
+function paintMode(mode) {
+  const dark = mode === 'dark';
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  const btn = $('#theme-mode');
+  if (!btn) return;
+  btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+  btn.textContent = dark ? 'Light' : 'Dark';
+  btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+}
+paintMode(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+$('#theme-mode')?.addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem(MODE_KEY, next); } catch { /* storage disabled */ }
+  paintMode(next);
+});

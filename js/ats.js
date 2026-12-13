@@ -1,6 +1,6 @@
 import { findSkills } from './skills.js';
 import {
-  parseResume, parseJobDescription, requiredYears, resumeYears, requiredEducation, resumeEducation, titleCoreWords, levelName,
+  parseResume, parseJobDescription, requiredYears, resumeYears, requiredEducation, resumeEducation, titleCoreWords, levelName, roleOrder,
 } from './parse.js';
 import { normalize, tokenize, stem, stems, STOPWORDS, GENERIC, wordCount, clamp } from './text.js';
 
@@ -14,6 +14,19 @@ export const WEIGHTS = {
   impact: 10,
   format: 15,
 };
+
+const STANDARDS = {
+  hardSkills: 'Full credit when an experience or project bullet shows the skill. The summary counts less. A skills-list mention alone counts half.',
+  keywords: 'Recurring posting terms belong in the summary or in bullets, in the posting’s wording. A skills-list mention alone counts about half.',
+  softSkills: 'Soft skills count when the resume uses those words. They carry more weight inside an accomplishment than as a label.',
+  title: 'The target title belongs in the headline or the first lines of the summary. A match only on an older role counts less.',
+  experience: 'Each role needs a month-and-year range. Years are the span of those dates, and overlapping jobs are counted once.',
+  education: 'The degree line should name the level the posting asks for, under an Education heading.',
+  impact: 'About two-thirds of bullets should include a number, and nearly all should open with an action verb. One bullet is about 8–30 words, with no “I” or “my”.',
+  format: 'A parser should find a location, an email, standard headings, a 40–70 word summary, recent-role-first dates, and bullets. No tables, and no first person.',
+};
+
+const SKILL_CREDIT = { experience: 1, context: 0.75, other: 0.6, list: 0.5, missing: 0 };
 
 const STRONG_VERBS = `achieved acquired adapted administered advised analyzed architected automated balanced boosted built calculated
 captured chaired championed closed coached collaborated completed composed conceived conducted configured consolidated
@@ -47,8 +60,9 @@ export function analyzeBullet(text) {
   if (weak) issues.push('weak-opener');
   else if (!strong) issues.push('no-action-verb');
   if (PASSIVE_RE.test(text)) issues.push('passive');
-  if (words > 38) issues.push('too-long');
-  if (words < 6) issues.push('too-short');
+  if (words > 30) issues.push('too-long');
+  if (words < 8) issues.push('too-short');
+  if (/\b(I|I'm|I've|I'd|me|my|mine)\b/.test(text)) issues.push('first-person');
   return { text, words, metric, strong, weak, issues };
 }
 
@@ -170,16 +184,38 @@ function sectionAt(resume, offset) {
   return 'header';
 }
 
-function formatChecks(text, resume, words) {
+function skillEvidence(sections) {
+  const keys = [...sections];
+  if (!keys.length) return 'missing';
+  if (keys.some((k) => k === 'experience' || k === 'projects')) return 'experience';
+  if (keys.some((k) => k === 'summary' || k === 'header')) return 'context';
+  if (keys.every((k) => k === 'skills')) return 'list';
+  return 'other';
+}
+
+function formatChecks(text, resume, words, now) {
   const checks = [];
   const add = (label, value, weight, tip) => checks.push({ label, value: clamp(value), weight, tip });
+  const header = resume.sectionText(['header']);
   add('Email address', /[\w.+-]+@[\w-]+\.[\w.]+/.test(text) ? 1 : 0, 2, 'Put an email address in the header so the ATS can create a contact record.');
   add('Phone number', /(?:\+?\d[\d\s().-]{7,}\d)/.test(text) ? 1 : 0, 1.5, 'Add a phone number to the header.');
+  add('City or region', (/\b[A-Z][a-zA-Z.'-]+,\s*(?:[A-Z]{2}|[A-Z][a-z]{2,})\b/.test(header) || /\bremote\b/i.test(header)) ? 1 : 0, 0.75, 'Put a city and region, or “Remote”, in the header. Recruiters filter on location.');
   add('LinkedIn or portfolio link', /linkedin\.com|github\.com|behance\.net|dribbble\.com|https?:\/\/|www\./i.test(text) ? 1 : 0, 0.5, 'A LinkedIn or portfolio URL helps recruiters verify your work.');
   add('"Experience" section heading', resume.hasSection('experience') ? 1 : 0, 2, 'Use a plain "Experience" or "Work Experience" heading; creative headings confuse parsers.');
   add('"Education" section heading', resume.hasSection('education') ? 1 : 0, 1.5, 'Add an "Education" heading, even if it is short.');
   add('"Skills" section heading', resume.hasSection('skills') ? 1 : 0, 1.5, 'Add a "Skills" section listing tools and technologies by their standard names.');
-  add('Summary or profile', resume.hasSection('summary') ? 1 : 0, 0.75, 'A 2–3 line summary that echoes the target title helps both ATS and recruiters.');
+  const summaryWords = wordCount(resume.sectionText(['summary']));
+  const summaryScore = !resume.hasSection('summary') ? 0 : summaryWords >= 40 && summaryWords <= 70 ? 1 : summaryWords >= 25 && summaryWords <= 100 ? 0.6 : 0.3;
+  add(
+    `Summary: ${summaryWords} words (40–70 ideal)`,
+    summaryScore,
+    1.25,
+    !resume.hasSection('summary')
+      ? 'Add a Summary heading with 40–70 words that name the target title and the work you have done.'
+      : summaryWords < 40
+        ? 'The summary is thin. Use 40–70 words: target title, scope, and one or two concrete results.'
+        : 'The summary is long. Keep it to 40–70 words so the title and proof stay at the top.',
+  );
   const explicitBullets = resume.bullets.filter((b) => b.explicit).length;
   add('Bullet points for achievements', explicitBullets >= 4 ? 1 : explicitBullets / 4, 1, 'Write accomplishments as bullet points, not paragraphs.');
   const yrs = resumeYears(resume);
@@ -190,6 +226,11 @@ function formatChecks(text, resume, words) {
   add('No table or multi-column layout', pipeLines >= 3 ? 0 : 1, 1, 'Tables and columns are often read out of order; use a single-column layout.');
   const walls = text.split('\n').filter((l) => wordCount(l) > 70).length;
   add('No dense paragraphs', walls ? 0.3 : 1, 0.5, 'Break long paragraphs into bullets of 1–2 lines.');
+  const prose = resume.sectionText(['summary', 'experience', 'projects']);
+  const pronouns = (prose.match(/\b(I|I'm|I've|I'd|me|my|mine|we|our|ours)\b/g) || []).length;
+  add('No first-person pronouns', pronouns === 0 ? 1 : pronouns <= 2 ? 0.4 : 0, 1, 'Resumes are written without “I”, “my”, or “we”. Start each bullet with the action: “Cut”, “Built”, “Led”.');
+  const order = roleOrder(resume, now);
+  if (order.checked) add('Most recent role first', order.chronological ? 1 : 0, 1, 'List the current or most recent role first, then earlier roles. Reverse-chronological order is what parsers and recruiters expect.');
   const total = checks.reduce((a, c) => a + c.weight, 0);
   const score = Math.round((checks.reduce((a, c) => a + c.value * c.weight, 0) / total) * 100);
   return { score, checks };
@@ -210,11 +251,13 @@ export function scoreAts(resumeText, jdText, { now = new Date() } = {}) {
   const skills = jdSkills(jd).map((s) => {
     const hit = resumeFound.get(s.name);
     const sections = hit ? new Set(hit.ranges.map(([st]) => sectionAt(resume, st))) : new Set();
+    const evidence = skillEvidence(sections);
     return {
       ...s,
       matched: Boolean(hit),
       resumeCount: hit ? hit.ranges.length : 0,
-      onlyInSkills: Boolean(hit) && [...sections].every((k) => k === 'skills'),
+      evidence,
+      onlyInSkills: evidence === 'list',
     };
   });
   const hard = skills.filter((s) => !s.soft);
@@ -225,19 +268,35 @@ export function scoreAts(resumeText, jdText, { now = new Date() } = {}) {
   };
 
   const skillStems = new Set(skills.flatMap((s) => s.matchedText.flatMap((t) => tokenize(t).map(stem))));
-  const phrases = keyPhrases(jd, skillStems).map((p) => ({ ...p, status: matchPhrase(p, resumeStems, resumeSet) }));
+  const contextStems = stems(resume.sectionText(['header', 'summary', 'experience', 'projects']));
+  const contextSet = new Set(contextStems);
+  const phrases = keyPhrases(jd, skillStems).map((p) => {
+    const status = matchPhrase(p, resumeStems, resumeSet);
+    const inContext = status !== 'missing' && matchPhrase(p, contextStems, contextSet) !== 'missing';
+    const placement = status === 'missing' ? 'missing' : inContext ? 'context' : 'aside';
+    const credit = status === 'missing' ? 0 : status === 'partial' ? 0.5 : placement === 'aside' ? 0.55 : 1;
+    return { ...p, status, placement, credit };
+  });
 
   const components = [];
   const push = (key, label, score, note, extra = {}) =>
-    components.push({ key, label, weight: WEIGHTS[key], score: score == null ? null : Math.round(clamp(score, 0, 100)), note, ...extra });
+    components.push({ key, label, weight: WEIGHTS[key], score: score == null ? null : Math.round(clamp(score, 0, 100)), note, standard: STANDARDS[key], ...extra });
 
-  const hardRatio = ratio(hard, (s) => (s.matched ? (s.onlyInSkills ? 0.85 : 1) : 0));
+  const hardRatio = ratio(hard, (s) => SKILL_CREDIT[s.evidence] ?? 0);
+  const evidenced = hard.filter((s) => s.evidence === 'experience').length;
+  const summaryOnly = hard.filter((s) => s.evidence === 'context').length;
+  const listedOnly = hard.filter((s) => s.evidence === 'list').length;
+  const found = hard.filter((s) => s.matched).length;
   push('hardSkills', 'Hard skills', hardRatio == null ? null : hardRatio * 100,
-    hard.length ? `${hard.filter((s) => s.matched).length} of ${hard.length} skills from the job description found` : 'No recognizable tools or skills in the job description');
+    hard.length
+      ? `${found} of ${hard.length} posting skills found${evidenced ? `, ${evidenced} in experience` : ''}${summaryOnly ? `, ${summaryOnly} in the summary only` : ''}${listedOnly ? `, ${listedOnly} in the skills list only` : ''}`
+      : 'No recognizable tools or skills in the job description');
 
-  const kwRatio = ratio(phrases, (p) => (p.status === 'matched' ? 1 : p.status === 'partial' ? 0.5 : 0));
+  const kwRatio = ratio(phrases, (p) => p.credit);
+  const kwMatched = phrases.filter((p) => p.status === 'matched').length;
+  const kwAside = phrases.filter((p) => p.placement === 'aside').length;
   push('keywords', 'Keywords & phrases', kwRatio == null ? null : kwRatio * 100,
-    phrases.length ? `${phrases.filter((p) => p.status === 'matched').length} of ${phrases.length} recurring job-description terms matched` : 'No recurring terms beyond skills');
+    phrases.length ? `${kwMatched} of ${phrases.length} recurring job-description terms matched${kwAside ? `, ${kwAside} outside experience` : ''}` : 'No recurring terms beyond skills');
 
   const softRatio = ratio(soft, (s) => (s.matched ? 1 : 0));
   push('softSkills', 'Soft skills', softRatio == null ? null : softRatio * 100,
@@ -249,13 +308,18 @@ export function scoreAts(resumeText, jdText, { now = new Date() } = {}) {
     const core = titleCoreWords(jd.title).map((w) => stem(w.toLowerCase())).filter((w) => !STOPWORDS.has(w));
     const top = stems(resume.sectionText(['header', 'summary']) + '\n' + (resume.sections.experience || []).filter((l) => !resume.bullets.some((b) => b.start >= l.start && b.start <= l.start + l.raw.length)).map((l) => l.raw).join('\n'));
     const topSet = new Set(top);
-    const coreTitle = normalize(titleCoreWords(jd.title).join(' '));
-    const exact = coreTitle.length > 2 && resumeNorm.replace(/[^a-z0-9+#.]+/g, ' ').includes(coreTitle.replace(/[^a-z0-9+#.]+/g, ' '));
+    const coreTitle = normalize(titleCoreWords(jd.title).join(' ')).replace(/[^a-z0-9+#.]+/g, ' ').trim();
+    const flat = (value) => normalize(value).replace(/[^a-z0-9+#.]+/g, ' ');
+    const inHeadline = coreTitle.length > 2 && flat(resume.sectionText(['header', 'summary'])).includes(coreTitle);
+    const inResume = coreTitle.length > 2 && flat(resumeNorm).includes(coreTitle);
     const fracTop = core.length ? core.filter((w) => topSet.has(w)).length / core.length : 0;
     const fracAll = core.length ? core.filter((w) => resumeSet.has(w)).length / core.length : 0;
-    const score = exact ? 100 : Math.max(fracTop * 85, fracAll * 60);
-    title = { title: jd.title, exact, missingWords: titleCoreWords(jd.title).filter((w) => !resumeSet.has(stem(w.toLowerCase()))), score };
-    push('title', 'Job title alignment', score, exact ? `"${jd.title}" appears in your resume` : `Target title "${jd.title}" is ${score >= 60 ? 'partly' : 'barely'} reflected`);
+    const score = inHeadline ? 100 : inResume ? 78 : Math.max(fracTop * 85, fracAll * 55);
+    title = { title: jd.title, exact: inHeadline, inHeadline, inResume, missingWords: titleCoreWords(jd.title).filter((w) => !resumeSet.has(stem(w.toLowerCase()))), score };
+    push('title', 'Job title alignment', score,
+      inHeadline ? `"${jd.title}" is in the headline or summary`
+        : inResume ? `"${jd.title}" appears lower in the resume, not in the headline or summary`
+          : `Target title "${jd.title}" is ${score >= 60 ? 'partly' : 'barely'} reflected`);
   } else {
     push('title', 'Job title alignment', null, 'Could not detect a job title in the description');
   }
@@ -291,15 +355,15 @@ export function scoreAts(resumeText, jdText, { now = new Date() } = {}) {
     const metricRatio = bulletPool.filter((b) => b.metric).length / bulletPool.length;
     const strongRatio = bulletPool.filter((b) => b.strong).length / bulletPool.length;
     const weakRatio = bulletPool.filter((b) => b.weak).length / bulletPool.length;
-    impactScore = 100 * (0.55 * Math.min(1, metricRatio / 0.5) + 0.35 * Math.min(1, strongRatio / 0.75) + 0.1 * (1 - weakRatio));
+    impactScore = 100 * (0.5 * Math.min(1, metricRatio / 0.67) + 0.35 * Math.min(1, strongRatio / 0.85) + 0.15 * (1 - weakRatio));
     push('impact', 'Measurable impact', impactScore,
-      `${Math.round(metricRatio * 100)}% of bullets quantified, ${Math.round(strongRatio * 100)}% start with an action verb`);
+      `${Math.round(metricRatio * 100)}% of bullets include a number (about 70% is the bar), ${Math.round(strongRatio * 100)}% open with an action verb`);
   } else {
     push('impact', 'Measurable impact', 0, 'No achievement bullets detected');
   }
 
   // Format
-  const format = formatChecks(resumeText, resume, words);
+  const format = formatChecks(resumeText, resume, words, now);
   push('format', 'ATS readability', format.score, `${format.checks.filter((c) => c.value >= 1).length} of ${format.checks.length} parsing checks passed`);
 
   const scored = components.filter((c) => c.score != null);

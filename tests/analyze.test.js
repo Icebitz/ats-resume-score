@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyze } from '../js/analyze.js';
+import { analyzeBullet } from '../js/ats.js';
 import { detectAi, plainDraft } from '../js/ai-detect.js';
 import { findSkills } from '../js/skills.js';
 import { parseResume, resumeYears, extractTitle, parseJobDescription, requiredYears, requiredEducation } from '../js/parse.js';
@@ -79,6 +80,34 @@ test('AI-style prose scores higher than plain, specific prose', () => {
   assert.ok(h.aiScore < 30, `human ${h.aiScore}`);
   assert.ok(g.aiScore > 60, `generated ${g.aiScore}`);
   assert.equal(g.verdict.key, 'ai');
+});
+
+test('a skill in a bullet outranks the same skill on the skills list', () => {
+  const jd = 'Engineer\nRequirements:\n- Experience with Python\n';
+  const listed = 'Skills\nPython\nExperience\nEngineer, Jan 2020 - Present\n- Wrote internal tools for the billing team.\n';
+  const shown = 'Skills\nPython\nExperience\nEngineer, Jan 2020 - Present\n- Wrote Python tools for the billing team.\n';
+  const a = analyze(listed, jd, { now: NOW }).ats;
+  const b = analyze(shown, jd, { now: NOW }).ats;
+  assert.equal(a.skills.find((s) => s.name === 'Python').evidence, 'list');
+  assert.equal(b.skills.find((s) => s.name === 'Python').evidence, 'experience');
+  const hard = (ats) => ats.components.find((c) => c.key === 'hardSkills').score;
+  assert.ok(hard(b) > hard(a), `${hard(a)} vs ${hard(b)}`);
+});
+
+test('the target title scores fully only from the headline or summary', () => {
+  const jd = 'Data Analyst\nRequirements:\n- SQL\n';
+  const buried = 'Alex Kim\nExperience\nData Analyst, Jan 2020 – Present\n- Wrote SQL reports for 40 stores.\n';
+  const head = 'Alex Kim\nData Analyst\nSummary\nData analyst who writes SQL reports for retail teams each week.\nExperience\nData Analyst, Jan 2020 – Present\n- Wrote SQL reports for 40 stores.\n';
+  const a = analyze(buried, jd, { now: NOW }).ats;
+  const b = analyze(head, jd, { now: NOW }).ats;
+  assert.equal(a.title.inHeadline, false);
+  assert.equal(b.title.inHeadline, true);
+  assert.ok(b.title.score > a.title.score);
+});
+
+test('a first-person bullet is flagged', () => {
+  const bullet = analyzeBullet('I improved the pipeline for my team by 20%.');
+  assert.ok(bullet.issues.includes('first-person'));
 });
 
 test('plainDraft swaps stock words and keeps grammar', () => {

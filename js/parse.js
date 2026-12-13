@@ -211,6 +211,20 @@ export function resumeYears(resume, now = new Date()) {
   return { years: Math.max(fromDates, claimed), fromDates, claimed, rangesFound: intervals.length };
 }
 
+/** True when each role's end date is the same as or earlier than the role above it. */
+export function roleOrder(resume, now = new Date()) {
+  const source = resume.hasSection('experience') ? resume.sectionText(['experience']) : '';
+  const ends = [];
+  RANGE_RE.lastIndex = 0;
+  let m;
+  while ((m = RANGE_RE.exec(source))) {
+    const end = toMonthIndex(m[2], now);
+    if (end != null) ends.push(end);
+  }
+  if (ends.length < 2) return { checked: false, chronological: true };
+  return { checked: true, chronological: ends.every((end, i) => i === 0 || ends[i - 1] >= end) };
+}
+
 // ---------------------------------------------------------------- Education
 
 const EDU_LEVELS = [

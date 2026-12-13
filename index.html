@@ -8,16 +8,28 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=16" />
+  <link rel="stylesheet" href="css/styles.css?v=18" />
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('resume-score:theme');
+      var theme = savedTheme === 'light' || savedTheme === 'dark'
+        ? savedTheme
+        : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    } catch (e) {}
+  </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2317202b'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='18' font-weight='700' fill='%23e7edf2' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E" />
 </head>
 <body>
   <header class="masthead">
     <div class="wrap masthead-inner">
       <h1>Resume Score</h1>
-      <div class="steps" id="steps" role="tablist" aria-label="Steps">
+      <div class="masthead-actions">
+        <button type="button" class="mode-toggle" id="theme-mode" aria-pressed="false">Dark</button>
+        <div class="steps" id="steps" role="tablist" aria-label="Steps">
         <button role="tab" id="step-tab-score" aria-controls="step-score" aria-selected="true" tabindex="0">Score</button>
         <button role="tab" id="step-tab-raise" aria-controls="step-raise" aria-selected="false" tabindex="-1">Raise</button>
+        </div>
       </div>
     </div>
   </header>
