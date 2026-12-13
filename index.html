@@ -8,52 +8,58 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=4" />
+  <link rel="stylesheet" href="css/styles.css?v=15" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2317202b'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='18' font-weight='700' fill='%23e7edf2' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E" />
 </head>
 <body>
   <header class="masthead">
     <div class="wrap masthead-inner">
-      <p class="kicker">Applicant tracking review</p>
       <h1>Resume Score</h1>
-      <p class="masthead-note">Score a resume against a job description, then raise that score by tailoring the wording.</p>
+      <div class="steps" id="steps" role="tablist" aria-label="Steps">
+        <button role="tab" id="step-tab-score" aria-controls="step-score" aria-selected="true" tabindex="0">Score</button>
+        <button role="tab" id="step-tab-raise" aria-controls="step-raise" aria-selected="false" tabindex="-1">Raise</button>
+      </div>
     </div>
   </header>
 
   <main class="wrap">
-    <div class="steps" id="steps" role="tablist" aria-label="Steps">
-      <button role="tab" id="step-tab-score" aria-controls="step-score" aria-selected="true" tabindex="0">Score</button>
-      <button role="tab" id="step-tab-raise" aria-controls="step-raise" aria-selected="false" tabindex="-1">Raise</button>
-    </div>
     <p class="error" id="error" role="alert" hidden></p>
 
     <div id="step-score" class="workspace" role="tabpanel" aria-labelledby="step-tab-score">
-      <section class="inputs" aria-label="Original resume and job description">
+      <section class="inputs" aria-label="Resume">
         <div class="field" id="resume-field">
           <div class="field-head">
             <label for="resume"><span class="num">01</span> Resume</label>
             <span class="count" id="resume-count">0 words</span>
           </div>
+          <div class="sheet-wrap" id="resume-preview" hidden></div>
           <textarea id="resume" spellcheck="false" placeholder="Paste the full text of your resume…"></textarea>
-          <div class="read-progress" id="read-progress" hidden role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Reading resume">
-            <div class="read-progress-fill" id="read-progress-fill"></div>
+          <div class="read-panel" id="read-progress" hidden>
+            <p class="read-panel-label" id="read-progress-label">Reading resume…</p>
+            <div class="read-track" id="read-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Reading resume">
+              <div class="read-progress-fill" id="read-progress-fill"></div>
+            </div>
+            <p class="read-panel-pct" id="read-progress-pct">0%</p>
           </div>
           <div class="field-foot">
+            <label class="theme-pick" for="resume-theme-score">Template
+              <select id="resume-theme-score"></select>
+            </label>
             <label class="btn btn-small btn-ghost" for="resume-file">Upload .pdf / .docx / .txt</label>
+            <button class="btn btn-small btn-ghost" id="edit-resume" type="button" hidden>Edit text</button>
             <input type="file" id="resume-file" accept=".pdf,.docx,.txt,.md,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
             <p class="field-status" id="file-status" role="status"></p>
           </div>
         </div>
+      </section>
 
-        <div class="field">
+      <div class="stage">
+        <div class="field" id="jd-field">
           <div class="field-head">
             <label for="jd"><span class="num">02</span> Job description</label>
             <span class="count" id="jd-count">0 words</span>
           </div>
           <textarea id="jd" spellcheck="false" placeholder="Paste the job posting, including requirements and nice-to-haves…"></textarea>
-          <div class="field-foot">
-            <p class="field-hint">Include requirements and nice-to-haves.</p>
-          </div>
         </div>
 
         <div class="actions">
@@ -66,9 +72,7 @@
           </div>
         </div>
         <p class="privacy">Runs entirely in your browser. Nothing is uploaded. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to score.</p>
-      </section>
 
-      <div class="stage">
         <div id="results-empty" class="results-empty">
           <p class="kicker">Score</p>
           <h2>The match appears here</h2>
@@ -83,25 +87,29 @@
             </div>
           </div>
 
-          <div class="scorecard">
-            <div class="score-block" id="ats-block"></div>
-            <div class="score-block" id="ai-block"></div>
-            <dl class="facts" id="facts"></dl>
-          </div>
-
           <div class="tabs" id="report-tabs" role="tablist" aria-label="Report sections">
-            <button role="tab" id="tab-breakdown" aria-controls="panel-breakdown" aria-selected="true">Breakdown</button>
+            <button role="tab" id="tab-match" aria-controls="panel-match" aria-selected="true">Match scores</button>
+            <button role="tab" id="tab-breakdown" aria-controls="panel-breakdown" aria-selected="false">Breakdown</button>
             <button role="tab" id="tab-keywords" aria-controls="panel-keywords" aria-selected="false">Keywords</button>
             <button role="tab" id="tab-improve" aria-controls="panel-improve" aria-selected="false">Improve <span class="tab-count" id="count-improve"></span></button>
             <button role="tab" id="tab-humanize" aria-controls="panel-humanize" aria-selected="false">Humanize <span class="tab-count" id="count-humanize"></span></button>
             <button role="tab" id="tab-annotated" aria-controls="panel-annotated" aria-selected="false">Annotated</button>
+            <button role="tab" id="tab-readability" aria-controls="panel-readability" aria-selected="false">Readability</button>
           </div>
 
-          <div class="panel" role="tabpanel" id="panel-breakdown" aria-labelledby="tab-breakdown"></div>
+          <div class="panel" role="tabpanel" id="panel-match" aria-labelledby="tab-match">
+            <div class="scorecard">
+              <div class="score-block" id="ats-block"></div>
+              <div class="score-block" id="ai-block"></div>
+              <dl class="facts" id="facts"></dl>
+            </div>
+          </div>
+          <div class="panel" role="tabpanel" id="panel-breakdown" aria-labelledby="tab-breakdown" hidden></div>
           <div class="panel" role="tabpanel" id="panel-keywords" aria-labelledby="tab-keywords" hidden></div>
           <div class="panel" role="tabpanel" id="panel-improve" aria-labelledby="tab-improve" hidden></div>
           <div class="panel" role="tabpanel" id="panel-humanize" aria-labelledby="tab-humanize" hidden></div>
           <div class="panel" role="tabpanel" id="panel-annotated" aria-labelledby="tab-annotated" hidden></div>
+          <div class="panel" role="tabpanel" id="panel-readability" aria-labelledby="tab-readability" hidden></div>
         </section>
       </div>
     </div>
@@ -115,14 +123,43 @@
           <button class="btn btn-small" id="goto-score" type="button">Go to Score</button>
         </div>
         <div id="raise-settings" hidden>
-          <h2 class="raise-title">Reported score</h2>
-          <div class="reported" id="raise-reported"></div>
-          <div class="raise-block">
-            <h2>Raising settings</h2>
-            <p class="hint">Check a skill only if you have used it. Checking rebuilds the draft from your original resume and adds the skill to the Skills list, not to a bullet. Employers, dates, degrees, and numbers stay as written.</p>
-            <div id="raise-gaps"></div>
+          <div class="tabs" id="raise-tabs" role="tablist" aria-label="Raised resume details">
+            <button role="tab" id="raise-tab-score" aria-controls="raise-pane-score" aria-selected="true">Score</button>
+            <button role="tab" id="raise-tab-skills" aria-controls="raise-pane-skills" aria-selected="false">Skills</button>
+            <button role="tab" id="raise-tab-changes" aria-controls="raise-pane-changes" aria-selected="false">Changes</button>
           </div>
-          <div id="raise-deltas"></div>
+          <div class="raise-pane" id="raise-pane-score" role="tabpanel" aria-labelledby="raise-tab-score">
+            <h2 class="raise-title">Reported score</h2>
+            <div class="reported" id="raise-reported"></div>
+            <div id="raise-tools">
+              <h2>Raised resume</h2>
+              <p class="raised-now"><span class="score-label">Raised ATS</span> <span class="score-num" id="opt-after">0</span></p>
+              <p class="lift-note" id="opt-gain"></p>
+              <p class="lift-note" id="opt-ai"></p>
+              <div id="raise-deltas"></div>
+            </div>
+          </div>
+          <div class="raise-pane" id="raise-pane-skills" role="tabpanel" aria-labelledby="raise-tab-skills" hidden>
+            <div class="raise-block">
+              <h2>Raising settings</h2>
+              <p class="hint">Check a skill only if you have used it. Checking rebuilds the draft from your original resume and adds the skill to the Skills list, not to a bullet. Employers, dates, degrees, and numbers stay as written.</p>
+              <div id="raise-gaps"></div>
+            </div>
+          </div>
+          <div class="raise-pane" id="raise-pane-changes" role="tabpanel" aria-labelledby="raise-tab-changes" hidden>
+            <div id="raise-edits"></div>
+          </div>
+          <div class="raise-actions">
+            <label class="theme-pick" for="resume-theme">Template
+              <select id="resume-theme"></select>
+            </label>
+            <button class="btn btn-small btn-primary" id="use-optimized" type="button">Use this resume</button>
+            <button class="btn btn-small btn-ghost" id="edit-optimized" type="button" hidden>Edit text</button>
+            <button class="btn btn-small" id="save-docx" type="button">Save .docx</button>
+            <button class="btn btn-small" id="save-pdf" type="button">Save .pdf</button>
+            <button class="btn btn-small" id="copy-optimized" type="button">Copy</button>
+            <p class="opt-status" id="opt-status" role="status"></p>
+          </div>
         </div>
       </section>
 
@@ -132,22 +169,9 @@
           <h2>The draft appears here</h2>
           <p>After a score, this tab builds a resume aimed at that posting.</p>
         </div>
-        <section id="raise-output" class="results" hidden aria-live="polite">
-          <div class="results-head">
-            <h2>Raised resume</h2>
-            <div class="results-actions">
-              <button class="btn btn-small btn-primary" id="use-optimized" type="button">Use this resume</button>
-              <button class="btn btn-small" id="save-docx" type="button">Save .docx</button>
-              <button class="btn btn-small" id="save-pdf" type="button">Save .pdf</button>
-              <button class="btn btn-small" id="copy-optimized" type="button">Copy</button>
-            </div>
-          </div>
-          <p class="raised-now"><span class="score-label">Raised ATS</span> <span class="score-num" id="opt-after">0</span></p>
-          <p class="lift-note" id="opt-gain"></p>
-          <p class="lift-note" id="opt-ai"></p>
+        <section id="raise-output" hidden aria-live="polite">
+          <div class="sheet-wrap" id="opt-preview-sheet" hidden></div>
           <textarea id="opt-preview" class="raise-preview" spellcheck="false" aria-label="Raised resume"></textarea>
-          <p class="opt-status" id="opt-status" role="status"></p>
-          <div id="raise-edits"></div>
         </section>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { analyze } from './analyze.js';
 import { detectAi } from './ai-detect.js';
 import { optimizeResume } from './optimize.js';
-import { downloadBlob, resumeFilename, resumeToDocx, resumeToPdf } from './export.js';
+import { downloadBlob, resumeFilename, resumePreviewHtml, resumeThemes, resumeToDocx, resumeToPdf } from './export.js';
 import { SAMPLE_JD, SAMPLE_RESUME } from './sample.js';
 import { BULLET_ISSUES } from './recommend.js';
 import { escapeHtml as esc, wordCount } from './text.js';
@@ -15,6 +15,7 @@ const $ = (sel) => document.querySelector(sel);
 const els = {
   resume: $('#resume'), jd: $('#jd'), run: $('#run'), sample: $('#sample'), clear: $('#clear'), file: $('#resume-file'),
   resumeField: $('#resume-field'), fileStatus: $('#file-status'), readProgress: $('#read-progress'), readFill: $('#read-progress-fill'),
+  readBar: $('#read-progress-bar'), readLabel: $('#read-progress-label'), readPct: $('#read-progress-pct'),
   error: $('#error'), results: $('#results'), resumeCount: $('#resume-count'), jdCount: $('#jd-count'),
 };
 
@@ -110,17 +111,21 @@ function renderBreakdown({ ats }) {
       <p class="row-note">${esc(c.note)}</p></div>`;
   }).join('');
 
-  const checks = ats.format.checks.map((c) =>
-    `<li class="${c.value >= 1 ? 'pass' : c.value > 0 ? 'partial' : 'fail'}">${esc(c.label)}</li>`).join('');
-
   $('#panel-breakdown').innerHTML = `
     <p class="panel-intro">How the ${ats.total}/100 is built. Each factor is scored 0–100 and weighted. Factors the job description doesn't mention are left out rather than counted against you.</p>
-    <div class="subsection"><div class="rows">${rows}</div></div>
-    <div class="subsection">
-      <h3>ATS readability checks</h3>
-      <p class="hint">Whether an applicant tracking system can reliably parse your resume into fields.</p>
-      <ul class="checks">${checks}</ul>
-    </div>`;
+    <div class="subsection"><div class="rows">${rows}</div></div>`;
+}
+
+function renderReadability({ ats }) {
+  const passed = ats.format.checks.filter((c) => c.value >= 1).length;
+  const checks = ats.format.checks.map((c) => {
+    const state = c.value >= 1 ? 'pass' : c.value > 0 ? 'partial' : 'fail';
+    const tip = state === 'pass' ? '' : `<p class="check-tip">${esc(c.tip)}</p>`;
+    return `<li class="${state}"><span>${esc(c.label)}</span>${tip}</li>`;
+  }).join('');
+  $('#panel-readability').innerHTML = `
+    <p class="panel-intro">${passed} of ${ats.format.checks.length} parsing checks passed. These decide whether an applicant tracking system can read the resume as contact details, headings, dates, and bullets.</p>
+    <ul class="checks">${checks}</ul>`;
 }
 
 function renderKeywords({ ats }) {
@@ -288,6 +293,25 @@ reportTabs.forEach((t, idx) => {
   });
 });
 
+const raiseTabs = [...document.querySelectorAll('#raise-tabs [role="tab"]')];
+
+function selectRaiseTab(tab, focus = false) {
+  raiseTabs.forEach((t) => {
+    const on = t === tab;
+    t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+  });
+  if (focus) tab.focus();
+}
+raiseTabs.forEach((t, idx) => {
+  t.addEventListener('click', () => selectRaiseTab(t));
+  t.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') selectRaiseTab(raiseTabs[(idx + 1) % raiseTabs.length], true);
+    if (e.key === 'ArrowLeft') selectRaiseTab(raiseTabs[(idx - 1 + raiseTabs.length) % raiseTabs.length], true);
+  });
+});
+
 function selectStep(tab, focus = false) {
   stepTabs.forEach((t) => {
     const on = t === tab;
@@ -389,6 +413,7 @@ function paintTailor(aiBefore) {
   $('#opt-ai').hidden = !aiNote;
   $('#opt-preview').value = report.text;
   $('#opt-status').textContent = '';
+  paintSheets();
   $('#raise-empty').hidden = true;
   $('#raise-settings').hidden = false;
   $('#raise-output-empty').hidden = true;
@@ -423,11 +448,12 @@ function computeScore() {
   renderImprove(result);
   renderHumanize(result);
   renderAnnotated(resumeText, result);
+  renderReadability(result);
 
   els.results.hidden = false;
   $('#results-empty').hidden = true;
-  animateMeters($('.scorecard'));
   selectTab(reportTabs[0]);
+  animateMeters($('.scorecard'));
   if (!tailor || tailor.resume !== resumeText || tailor.jd !== jdText) {
     tailor = null;
     showRaiseEmpty();
@@ -618,14 +644,19 @@ function setReadProgress(fraction, message) {
   const pct = Math.max(0, Math.min(100, Math.round(fraction * 100)));
   els.readProgress.hidden = false;
   els.readFill.style.width = `${pct}%`;
-  els.readProgress.setAttribute('aria-valuenow', String(pct));
-  if (message) els.fileStatus.textContent = message;
+  els.readBar.setAttribute('aria-valuenow', String(pct));
+  els.readPct.textContent = `${pct}%`;
+  if (message) {
+    els.readLabel.textContent = message;
+    els.fileStatus.textContent = message;
+  }
 }
 
 function clearReadProgress() {
   els.readProgress.hidden = true;
   els.readFill.style.width = '0';
-  els.readProgress.setAttribute('aria-valuenow', '0');
+  els.readBar.setAttribute('aria-valuenow', '0');
+  els.readPct.textContent = '0%';
 }
 
 els.file.addEventListener('change', async () => {
@@ -639,7 +670,7 @@ els.file.addEventListener('change', async () => {
     const text = (await readFile(file, setReadProgress)).trim();
     if (!text) throw new Error('No text found. If this is a scanned PDF, an ATS cannot read it either; export a text-based PDF.');
     els.resume.value = text;
-    els.fileStatus.textContent = `Loaded ${file.name}. Check the text below; this is roughly what an ATS sees.`;
+    els.fileStatus.textContent = `Loaded ${file.name}. Check the preview below; this is roughly what an ATS sees.`;
     onInput();
   } catch (err) {
     els.fileStatus.classList.add('is-error');
@@ -661,9 +692,45 @@ else setTimeout(prefetchReaders, 300);
 // ------------------------------------------------------------------ state
 
 let saveTimer;
+function currentTheme() {
+  return $('#resume-theme')?.value || $('#resume-theme-score')?.value || 'classic';
+}
+
+function paintSheet(area, sheet, editBtn) {
+  if (!area || !sheet) return;
+  const has = area.value.trim().length > 0;
+  const editing = document.activeElement === area;
+  if (!has || editing) {
+    sheet.hidden = true;
+    area.hidden = false;
+  } else {
+    sheet.innerHTML = resumePreviewHtml(area.value, currentTheme());
+    sheet.hidden = false;
+    area.hidden = true;
+  }
+  if (editBtn) {
+    editBtn.hidden = !has;
+    editBtn.textContent = area.hidden ? 'Edit text' : 'Show preview';
+  }
+}
+
+function paintSheets() {
+  paintSheet(els.resume, $('#resume-preview'), $('#edit-resume'));
+  paintSheet($('#opt-preview'), $('#opt-preview-sheet'), $('#edit-optimized'));
+}
+
+function editResume(area, sheet) {
+  if (!area) return;
+  if (sheet) sheet.hidden = true;
+  area.hidden = false;
+  area.focus();
+  paintSheets();
+}
+
 function onInput() {
   els.resumeCount.textContent = `${wordCount(els.resume.value)} words`;
   els.jdCount.textContent = `${wordCount(els.jd.value)} words`;
+  paintSheets();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try { localStorage.setItem(STORE_KEY, JSON.stringify({ resume: els.resume.value, jd: els.jd.value })); } catch { /* storage full or disabled */ }
@@ -695,7 +762,26 @@ $('#print').addEventListener('click', () => window.print());
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id !== 'opt-preview' && $('#step-raise').hidden) run();
 });
+function bindResumeSurface(area, sheet, editBtn) {
+  area?.addEventListener('blur', () => setTimeout(paintSheets, 0));
+  editBtn?.addEventListener('click', () => {
+    if (area.hidden || area.hasAttribute('hidden')) editResume(area, sheet);
+    else { area.blur(); paintSheets(); }
+  });
+}
+bindResumeSurface(els.resume, $('#resume-preview'), $('#edit-resume'));
+bindResumeSurface($('#opt-preview'), $('#opt-preview-sheet'), $('#edit-optimized'));
+
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'resume-theme' || e.target.id === 'resume-theme-score') {
+    const other = $(e.target.id === 'resume-theme' ? '#resume-theme-score' : '#resume-theme');
+    const picked = [...e.target.options].find((opt) => opt.selected)?.value || e.target.value;
+    if (other) {
+      for (const opt of other.options) opt.selected = opt.value === picked;
+    }
+    paintSheets();
+    return;
+  }
   if (e.target.name !== 'gap-skill' || !tailor) return;
   if (e.target.checked) tailor.include.add(e.target.value);
   else tailor.include.delete(e.target.value);
@@ -718,6 +804,7 @@ document.addEventListener('input', (e) => {
     aiEl.textContent = aiAfter.aiScore == null ? '' : `AI-writing likelihood ${tailor.aiBefore.aiScore}% → ${aiAfter.aiScore}%.`;
   }
   if (status) status.textContent = e.target.value === tailor.report.text ? '' : 'Score updated for your edits. Checking a skill rebuilds the draft from the original resume.';
+  paintSheets();
 });
 document.addEventListener('click', async (e) => {
   if (e.target.closest('#raise-report, #raise-inline')) { raise(); return; }
@@ -736,7 +823,8 @@ document.addEventListener('click', async (e) => {
     const kind = saveBtn.id === 'save-docx' ? 'docx' : 'pdf';
     const label = saveBtn.textContent;
     try {
-      const blob = kind === 'docx' ? resumeToDocx(text) : resumeToPdf(text);
+      const theme = $('#resume-theme')?.value || 'classic';
+      const blob = kind === 'docx' ? resumeToDocx(text, theme) : resumeToPdf(text, theme);
       downloadBlob(blob, resumeFilename(text, kind));
       saveBtn.textContent = 'Saved';
     } catch (err) {
@@ -761,6 +849,15 @@ document.addEventListener('click', async (e) => {
   try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; } catch { btn.textContent = 'Copy failed'; }
   setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
 });
+
+for (const select of [$('#resume-theme'), $('#resume-theme-score')]) {
+  for (const theme of resumeThemes()) {
+    const opt = document.createElement('option');
+    opt.value = theme.id;
+    opt.textContent = theme.label;
+    select.append(opt);
+  }
+}
 
 try {
   const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
