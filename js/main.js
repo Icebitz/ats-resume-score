@@ -671,6 +671,7 @@ els.file.addEventListener('change', async () => {
     if (!text) throw new Error('No text found. If this is a scanned PDF, an ATS cannot read it either; export a text-based PDF.');
     els.resume.value = text;
     els.fileStatus.textContent = `Loaded ${file.name}. Check the preview below; this is roughly what an ATS sees.`;
+    setSurfaceMode(els.resume, 'preview');
     onInput();
   } catch (err) {
     els.fileStatus.classList.add('is-error');
@@ -696,11 +697,16 @@ function currentTheme() {
   return $('#resume-theme')?.value || $('#resume-theme-score')?.value || 'classic';
 }
 
+const surfaceMode = new WeakMap();
+
 function paintSheet(area, sheet, editBtn) {
   if (!area || !sheet) return;
   const has = area.value.trim().length > 0;
-  const editing = document.activeElement === area;
-  if (!has || editing) {
+  let mode = surfaceMode.get(area);
+  if (!has) mode = 'edit';
+  else if (mode !== 'edit' && mode !== 'preview') mode = document.activeElement === area ? 'edit' : 'preview';
+  const editing = mode === 'edit';
+  if (editing) {
     sheet.hidden = true;
     area.hidden = false;
   } else {
@@ -710,7 +716,7 @@ function paintSheet(area, sheet, editBtn) {
   }
   if (editBtn) {
     editBtn.hidden = !has;
-    editBtn.textContent = area.hidden ? 'Edit text' : 'Show preview';
+    editBtn.textContent = editing ? 'Show preview' : 'Edit text';
   }
 }
 
@@ -719,12 +725,11 @@ function paintSheets() {
   paintSheet($('#opt-preview'), $('#opt-preview-sheet'), $('#edit-optimized'));
 }
 
-function editResume(area, sheet) {
-  if (!area) return;
-  if (sheet) sheet.hidden = true;
-  area.hidden = false;
-  area.focus();
+function setSurfaceMode(area, mode) {
+  surfaceMode.set(area, mode);
+  if (mode === 'preview' && document.activeElement === area) area.blur();
   paintSheets();
+  if (mode === 'edit' && area.value.trim() && document.activeElement !== area) area.focus();
 }
 
 function onInput() {
@@ -762,15 +767,54 @@ $('#print').addEventListener('click', () => window.print());
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id !== 'opt-preview' && $('#step-raise').hidden) run();
 });
-function bindResumeSurface(area, sheet, editBtn) {
-  area?.addEventListener('blur', () => setTimeout(paintSheets, 0));
-  editBtn?.addEventListener('click', () => {
-    if (area.hidden || area.hasAttribute('hidden')) editResume(area, sheet);
-    else { area.blur(); paintSheets(); }
+function bindResumeSurface(area, editBtn) {
+  let gesture = false;
+  let blurring = false;
+  const endGesture = () => setTimeout(() => { gesture = false; }, 0);
+  const toggle = () => {
+    const editing = !(area.hidden || area.hasAttribute('hidden'));
+    setSurfaceMode(area, editing ? 'preview' : 'edit');
+  };
+  area?.addEventListener('focus', () => {
+    if (surfaceMode.get(area) === 'preview') {
+      if (!blurring) {
+        blurring = true;
+        area.blur();
+        blurring = false;
+      }
+      return;
+    }
+    if (surfaceMode.get(area) === 'edit') return;
+    surfaceMode.set(area, 'edit');
+    paintSheets();
+  });
+  area?.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (document.activeElement === area || document.activeElement === editBtn) return;
+      if (surfaceMode.get(area) === 'preview') return;
+      surfaceMode.set(area, 'preview');
+      paintSheets();
+    }, 0);
+  });
+  editBtn?.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    gesture = true;
+    toggle();
+  });
+  editBtn?.addEventListener('pointerup', endGesture);
+  editBtn?.addEventListener('pointercancel', endGesture);
+  editBtn?.addEventListener('click', (e) => {
+    if (gesture) {
+      e.preventDefault();
+      endGesture();
+      return;
+    }
+    toggle();
   });
 }
-bindResumeSurface(els.resume, $('#resume-preview'), $('#edit-resume'));
-bindResumeSurface($('#opt-preview'), $('#opt-preview-sheet'), $('#edit-optimized'));
+bindResumeSurface(els.resume, $('#edit-resume'));
+bindResumeSurface($('#opt-preview'), $('#edit-optimized'));
 
 document.addEventListener('change', (e) => {
   if (e.target.id === 'resume-theme' || e.target.id === 'resume-theme-score') {
