@@ -3,7 +3,7 @@ import { BULLET_RE, stripBullet, wordCount } from './text.js';
 const RESUME_HEADINGS = [
   ['summary', /^(professional\s+)?(summary|profile|objective|about( me)?|career (summary|objective)|overview|highlights)$/],
   ['experience', /^((professional|work|relevant|employment|career)\s+)?(experience|history|employment)( history)?$|^work history$|^employment$/],
-  ['education', /^(education|academic background|academics|education (and|&) training|qualifications)$/],
+  ['education', /^(education|academic background|academics|education (and|&) training|((professional|academic|educational|key|core)\s+)?qualifications?( (and|&) (certifications?|training|education))?)$/],
   ['skills', /^((technical|core|key|relevant)\s+)?(skills|competencies|technologies|tech stack|tools|expertise|proficiencies)( (and|&) (tools|technologies|expertise))?$/],
   ['projects', /^((selected|personal|key|side)\s+)?projects$/],
   ['certifications', /^(certifications?|licenses?( (and|&) certifications?)?|certificates?)$/],
