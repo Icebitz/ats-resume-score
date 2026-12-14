@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=18" />
+  <link rel="stylesheet" href="css/styles.css?v=23" />
   <script>
     try {
       var savedTheme = localStorage.getItem('resume-score:theme');
@@ -45,7 +45,7 @@
             <span class="count" id="resume-count">0 words</span>
           </div>
           <div class="sheet-wrap" id="resume-preview" hidden></div>
-          <textarea id="resume" spellcheck="false" placeholder="Paste the full text of your resume…"></textarea>
+          <textarea id="resume" spellcheck="false" placeholder="Paste a resume here, or drop a .pdf, .docx, or .txt file."></textarea>
           <div class="read-panel" id="read-progress" hidden>
             <p class="read-panel-label" id="read-progress-label">Reading resume…</p>
             <div class="read-track" id="read-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Reading resume">
@@ -54,6 +54,11 @@
             <p class="read-panel-pct" id="read-progress-pct">0%</p>
           </div>
           <div class="field-foot">
+            <label class="theme-pick" for="resume-example">Example
+              <select id="resume-example">
+                <option value="">Choose</option>
+              </select>
+            </label>
             <label class="theme-pick" for="resume-theme-score">Template
               <select id="resume-theme-score"></select>
             </label>
@@ -65,6 +70,15 @@
         </div>
       </section>
 
+      <div class="rail" aria-label="Score actions">
+        <button class="rail-btn rail-btn-primary" id="run" type="button" aria-label="Score resume" title="Score resume">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12.5 9.2 16.7 19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="rail-btn" id="clear" type="button" aria-label="Clear" title="Clear">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
       <div class="stage">
         <div class="field" id="jd-field">
           <div class="field-head">
@@ -72,16 +86,6 @@
             <span class="count" id="jd-count">0 words</span>
           </div>
           <textarea id="jd" spellcheck="false" placeholder="Paste the job posting, including requirements and nice-to-haves…"></textarea>
-        </div>
-
-        <div class="actions">
-          <div class="action-group">
-            <button class="btn btn-primary" id="run" type="button">Score resume</button>
-          </div>
-          <div class="action-group">
-            <button class="btn" id="sample" type="button">Load example</button>
-            <button class="btn btn-ghost" id="clear" type="button">Clear</button>
-          </div>
         </div>
         <p class="privacy">Runs entirely in your browser. Nothing is uploaded. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to score.</p>
 
@@ -172,6 +176,22 @@
             <button class="btn btn-small" id="copy-optimized" type="button">Copy</button>
             <p class="opt-status" id="opt-status" role="status"></p>
           </div>
+          <div class="ai-box" id="ai-box">
+            <h3>Update with AI</h3>
+            <p class="hint">Auto update applies the checked add and update options, then follows the prompt with the model you select. A downloaded model stays in this browser.</p>
+            <label class="theme-pick" for="ai-model">Model
+              <select id="ai-model"></select>
+            </label>
+            <p class="hint" id="ai-model-note"></p>
+            <label class="ai-prompt-label" id="ai-key-field" for="ai-key" hidden>OpenRouter key
+              <input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="Free key from openrouter.ai/keys" />
+            </label>
+            <button class="btn btn-small btn-accent" id="ai-auto" type="button">Auto update</button>
+            <label class="ai-prompt-label" for="ai-prompt">Prompt</label>
+            <textarea id="ai-prompt" spellcheck="false" placeholder="Shorten the long bullets. Remove &quot;passionate about leveraging&quot;. Keep every employer, date, and number."></textarea>
+            <button class="btn btn-small" id="ai-apply" type="button">Update with prompt</button>
+            <p class="opt-status" id="ai-update-status" role="status"></p>
+          </div>
         </div>
       </section>
 
@@ -193,6 +213,6 @@
     <p>Scores are estimates. Real ATS products differ, and the AI-writing check looks for stylistic patterns; it is not proof of authorship. Only add skills you genuinely have.</p>
   </footer>
 
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/v25/main.js"></script>
 </body>
 </html>

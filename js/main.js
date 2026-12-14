@@ -1,8 +1,9 @@
 import { analyze } from './analyze.js';
+import { DOWNLOAD_MODELS, FALLBACK_MODELS, fetchFreeModels, keepsFacts, localRevise, modelKind, modelState, reviseWithDownload, reviseWithModel, reviseWithRemote } from './ai-edit.js';
 import { detectAi } from './ai-detect.js';
 import { optimizeResume } from './optimize.js';
+import { EXAMPLES } from './sample.js';
 import { downloadBlob, resumeFilename, resumePreviewHtml, resumeThemes, resumeToDocx, resumeToPdf } from './export.js';
-import { SAMPLE_JD, SAMPLE_RESUME } from './sample.js';
 import { BULLET_ISSUES } from './recommend.js';
 import { escapeHtml as esc, wordCount } from './text.js';
 
@@ -13,7 +14,7 @@ const STORE_KEY = 'resume-score:v1';
 
 const $ = (sel) => document.querySelector(sel);
 const els = {
-  resume: $('#resume'), jd: $('#jd'), run: $('#run'), sample: $('#sample'), clear: $('#clear'), file: $('#resume-file'),
+  resume: $('#resume'), jd: $('#jd'), run: $('#run'), clear: $('#clear'), file: $('#resume-file'),
   resumeField: $('#resume-field'), fileStatus: $('#file-status'), readProgress: $('#read-progress'), readFill: $('#read-progress-fill'),
   readBar: $('#read-progress-bar'), readLabel: $('#read-progress-label'), readPct: $('#read-progress-pct'),
   error: $('#error'), results: $('#results'), resumeCount: $('#resume-count'), jdCount: $('#jd-count'),
@@ -324,6 +325,11 @@ function selectStep(tab, focus = false) {
   });
   if (focus) tab.focus();
   if (tab.id === 'step-tab-raise') openRaise();
+  else if (tab.id === 'step-tab-score' && !applyingScore) {
+    adoptEditedDraft();
+    const { resume, jd } = inputsText();
+    if ((!lastResult || lastResult.resume !== resume || lastResult.jd !== jd) && !enoughText(resume, jd)) scoreEditedResume();
+  }
 }
 stepTabs.forEach((t, idx) => {
   t.addEventListener('click', () => selectStep(t));
@@ -339,11 +345,52 @@ let tailor = null;
 let lastResult = null;
 const GROUP_LABEL = { required: 'Required', preferred: 'Preferred', soft: 'Soft skill' };
 
+// Hiding a textarea to show the preview can drop the latest edit in the browser.
+// `typedValue` keeps the text from the last keystroke or file load.
+const typedValue = new WeakMap();
+let resumeEditedAt = 0;
+let draftEditedAt = 0;
+let applyingScore = false;
+
+function writeField(area, value) {
+  if (!area) return;
+  area.value = value;
+  typedValue.set(area, value);
+  if (area === els.resume) resumeEditedAt = Date.now();
+}
+
+function rememberField(area) {
+  if (area) typedValue.set(area, area.value);
+}
+
+function readField(area) {
+  if (!area) return '';
+  const typed = typedValue.get(area);
+  if (typed == null) return area.value;
+  if (document.activeElement === area) {
+    typedValue.set(area, area.value);
+    return area.value;
+  }
+  if (area.value !== typed) area.value = typed;
+  return typed;
+}
+
 function inputsText() {
   return {
-    resume: els.resume.value.replace(/\r\n?/g, '\n'),
-    jd: els.jd.value.replace(/\r\n?/g, '\n'),
+    resume: readField(els.resume).replace(/\r\n?/g, '\n'),
+    jd: readField(els.jd).replace(/\r\n?/g, '\n'),
   };
+}
+
+function adoptEditedDraft() {
+  const draft = $('#opt-preview');
+  if (!draft || !tailor?.report) return;
+  const text = readField(draft).replace(/\r\n?/g, '\n');
+  const generated = String(tailor.report.text || '').replace(/\r\n?/g, '\n');
+  if (!text.trim() || text === generated || draftEditedAt <= resumeEditedAt) return;
+  if (readField(els.resume).replace(/\r\n?/g, '\n') === text) return;
+  writeField(els.resume, text);
+  onInput();
 }
 
 function enoughText(resumeText, jdText) {
@@ -359,9 +406,30 @@ function showRaiseEmpty() {
   $('#raise-output').hidden = true;
 }
 
+function offerGroups(offers) {
+  const groups = [['add', 'Add'], ['update', 'Update'], ['remove', 'Remove']];
+  return groups.map(([action, label]) => {
+    const items = offers.filter((o) => o.action === action);
+    const body = items.length
+      ? items.map((o) => `<label class="offer">
+          <input type="checkbox" name="raise-offer" value="${esc(o.id)}"${o.applied ? ' checked' : ''} />
+          <span>
+            <b>${esc(o.title)}</b>
+            ${o.before ? `<p class="quote">${esc(o.before)}</p>` : ''}
+            ${o.after ? `<p class="after-line">${esc(o.after)}</p>` : ''}
+            ${o.note ? `<p class="hint">${esc(o.note)}</p>` : ''}
+          </span>
+        </label>`).join('')
+      : '<p class="empty">None for this resume.</p>';
+    return `<div class="offer-group"><h3>${label}</h3>${body}</div>`;
+  }).join('');
+}
+
 function paintTailor(aiBefore) {
   if (aiBefore) tailor.aiBefore = aiBefore;
-  const report = optimizeResume(tailor.resume, tailor.jd, { includeSkills: [...tailor.include] });
+  const options = { includeSkills: [...tailor.include] };
+  if (tailor.accept) options.accept = [...tailor.accept];
+  const report = optimizeResume(tailor.resume, tailor.jd, options);
   tailor.report = report;
   const aiAfter = detectAi(report.text);
   const gain = report.after.total - report.before.total;
@@ -382,14 +450,6 @@ function paintTailor(aiBefore) {
     const diff = next.score - c.score;
     return `<li><span>${esc(c.label)}</span><b class="${diff > 0 ? 'up' : 'down'}">${c.score} → ${next.score} (${diff > 0 ? '+' : ''}${diff})</b></li>`;
   }).join('');
-  const edits = report.changes.length
-    ? `<ul class="edits">${report.changes.map((c) => `<li>
-        <span class="label">${esc(c.kind)}</span>
-        <h4>${esc(c.title)}</h4>
-        ${c.before ? `<p class="quote">${esc(c.before)}</p><p class="after-line">${esc(c.after || '')}</p>` : ''}
-        ${c.note ? `<p class="hint">${esc(c.note)}</p>` : ''}
-      </li>`).join('')}</ul>`
-    : '<p class="empty">No wording changes.</p>';
   const gaps = report.gaps.filter((g) => !g.added || tailor.include.has(g.name));
   const gapHtml = gaps.length
     ? `<div class="gap-list">${gaps.map((g) => `<label class="gap"><input type="checkbox" name="gap-skill" value="${esc(g.name)}"${tailor.include.has(g.name) ? ' checked' : ''} />${esc(g.name)} <small>${esc(GROUP_LABEL[g.group] || g.group)}</small></label>`).join('')}</div>`
@@ -406,15 +466,16 @@ function paintTailor(aiBefore) {
   $('#raise-deltas').innerHTML = deltas ? `<ul class="deltas">${deltas}</ul>` : '';
   $('#raise-edits').innerHTML = `
     <div class="subsection">
-      <h3>What changed</h3>
-      <p class="hint">Read these before you use the draft. A few lines borrow the posting’s term for work you already described.</p>
-      ${edits}
+      <h3>Ways to raise the score</h3>
+      <p class="hint">Check an add, update, or remove. The draft rebuilds from your resume with only the checked options. Employers, dates, degrees, and numbers stay as written.</p>
+      ${offerGroups(report.offers || [])}
     </div>`;
   $('#opt-after').textContent = String(report.after.total);
   $('#opt-gain').textContent = gainText + checked;
   $('#opt-ai').textContent = aiNote;
   $('#opt-ai').hidden = !aiNote;
-  $('#opt-preview').value = report.text;
+  writeField($('#opt-preview'), report.text);
+  draftEditedAt = 0;
   $('#opt-status').textContent = '';
   paintSheets();
   $('#raise-empty').hidden = true;
@@ -465,8 +526,19 @@ function computeScore() {
   return true;
 }
 
+function scoreEditedResume() {
+  if (applyingScore) return false;
+  applyingScore = true;
+  try {
+    adoptEditedDraft();
+    return !!computeScore();
+  } finally {
+    applyingScore = false;
+  }
+}
+
 function run() {
-  if (!computeScore()) return;
+  if (!scoreEditedResume()) return;
   selectStep($('#step-tab-score'));
   els.results.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
@@ -662,8 +734,7 @@ function clearReadProgress() {
   els.readPct.textContent = '0%';
 }
 
-els.file.addEventListener('change', async () => {
-  const file = els.file.files[0];
+async function loadResumeFromFile(file) {
   if (!file) return;
   els.fileStatus.classList.remove('is-error');
   els.resumeField.classList.add('is-reading');
@@ -672,10 +743,7 @@ els.file.addEventListener('change', async () => {
   try {
     const text = (await readFile(file, setReadProgress)).trim();
     if (!text) throw new Error('No text found. If this is a scanned PDF, an ATS cannot read it either; export a text-based PDF.');
-    els.resume.value = text;
-    els.fileStatus.textContent = `Loaded ${file.name}. Check the preview below; this is roughly what an ATS sees.`;
-    setSurfaceMode(els.resume, 'preview');
-    onInput();
+    placeResume(text, `Loaded ${file.name}. Check the preview below; this is roughly what an ATS sees.`);
   } catch (err) {
     els.fileStatus.classList.add('is-error');
     els.fileStatus.textContent = err.message;
@@ -685,6 +753,43 @@ els.file.addEventListener('change', async () => {
     els.file.value = '';
     clearReadProgress();
   }
+}
+
+function placeResume(text, status) {
+  writeField(els.resume, text);
+  tailor = null;
+  draftEditedAt = 0;
+  lastResult = null;
+  els.results.hidden = true;
+  $('#results-empty').hidden = false;
+  showRaiseEmpty();
+  els.fileStatus.classList.remove('is-error');
+  els.fileStatus.textContent = status;
+  setSurfaceMode(els.resume, 'preview');
+  onInput();
+}
+
+els.file.addEventListener('change', () => loadResumeFromFile(els.file.files[0]));
+
+els.resumeField.addEventListener('dragenter', (e) => {
+  e.preventDefault();
+  els.resumeField.classList.add('is-drop');
+});
+els.resumeField.addEventListener('dragover', (e) => e.preventDefault());
+els.resumeField.addEventListener('dragleave', (e) => {
+  if (els.resumeField.contains(e.relatedTarget)) return;
+  els.resumeField.classList.remove('is-drop');
+});
+els.resumeField.addEventListener('drop', (e) => {
+  e.preventDefault();
+  els.resumeField.classList.remove('is-drop');
+  const file = e.dataTransfer?.files?.[0];
+  if (file) {
+    loadResumeFromFile(file);
+    return;
+  }
+  const text = e.dataTransfer?.getData('text/plain')?.trim();
+  if (text) placeResume(text, 'Dropped text loaded. Check the preview below; this is roughly what an ATS sees.');
 });
 
 const uploadLabel = document.querySelector('label[for="resume-file"]');
@@ -704,18 +809,25 @@ const surfaceMode = new WeakMap();
 
 function paintSheet(area, sheet, editBtn) {
   if (!area || !sheet) return;
-  const has = area.value.trim().length > 0;
+  const has = readField(area).trim().length > 0;
   let mode = surfaceMode.get(area);
   if (!has) mode = 'edit';
   else if (mode !== 'edit' && mode !== 'preview') mode = document.activeElement === area ? 'edit' : 'preview';
   const editing = mode === 'edit';
   if (editing) {
+    const value = area.value;
     sheet.hidden = true;
     area.hidden = false;
+    if (area.value !== value) area.value = value;
   } else {
-    sheet.innerHTML = resumePreviewHtml(area.value, currentTheme());
+    const value = readField(area);
+    sheet.innerHTML = value.trim() ? resumePreviewHtml(value, currentTheme()) : '';
     sheet.hidden = false;
     area.hidden = true;
+    if (area.value !== value) area.value = value;
+    queueMicrotask(() => {
+      if (document.activeElement !== area && area.value !== value) area.value = value;
+    });
   }
   if (editBtn) {
     editBtn.hidden = !has;
@@ -736,22 +848,26 @@ function setSurfaceMode(area, mode) {
 }
 
 function onInput() {
-  els.resumeCount.textContent = `${wordCount(els.resume.value)} words`;
-  els.jdCount.textContent = `${wordCount(els.jd.value)} words`;
+  const before = typedValue.get(els.resume);
+  rememberField(els.resume);
+  rememberField(els.jd);
+  if (els.resume.value !== before) resumeEditedAt = Date.now();
+  els.resumeCount.textContent = `${wordCount(readField(els.resume))} words`;
+  els.jdCount.textContent = `${wordCount(readField(els.jd))} words`;
   paintSheets();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify({ resume: els.resume.value, jd: els.jd.value })); } catch { /* storage full or disabled */ }
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ resume: readField(els.resume), jd: readField(els.jd) })); } catch { /* storage full or disabled */ }
   }, 300);
 }
 
 els.resume.addEventListener('input', onInput);
 els.jd.addEventListener('input', onInput);
 els.run.addEventListener('click', () => run());
-els.sample.addEventListener('click', () => { els.resume.value = SAMPLE_RESUME; els.jd.value = SAMPLE_JD; onInput(); run(); });
 els.clear.addEventListener('click', () => {
-  els.resume.value = '';
-  els.jd.value = '';
+  writeField(els.resume, '');
+  writeField(els.jd, '');
+  draftEditedAt = 0;
   els.results.hidden = true;
   $('#results-empty').hidden = false;
   lastResult = null;
@@ -763,6 +879,7 @@ els.clear.addEventListener('click', () => {
   clearReadProgress();
   showError('');
   onInput();
+  setSurfaceMode(els.resume, 'edit');
   els.resume.focus();
 });
 $('#goto-score').addEventListener('click', () => selectStep($('#step-tab-score')));
@@ -829,13 +946,42 @@ document.addEventListener('change', (e) => {
     paintSheets();
     return;
   }
-  if (e.target.name !== 'gap-skill' || !tailor) return;
+  if (e.target.id === 'resume-example') {
+    const option = e.target.options[e.target.selectedIndex];
+    const id = option?.value || '';
+    e.target.selectedIndex = 0;
+    const example = EXAMPLES.find((item) => item.id === id);
+    if (!example) return;
+    writeField(els.jd, example.jd.trim());
+    placeResume(example.resume.trim(), `Loaded the ${example.label} example. Score it when the preview looks right.`);
+    return;
+  }
+  if (!tailor) return;
+  if (e.target.name === 'raise-offer') {
+    const id = e.target.value;
+    if (id.startsWith('confirmed:')) {
+      const name = id.slice('confirmed:'.length);
+      if (e.target.checked) tailor.include.add(name);
+      else tailor.include.delete(name);
+    } else {
+      const offers = tailor.report?.offers || [];
+      const set = new Set(tailor.accept || offers.filter((o) => o.applied).map((o) => o.id));
+      if (e.target.checked) set.add(id);
+      else set.delete(id);
+      tailor.accept = set;
+    }
+    paintTailor();
+    return;
+  }
+  if (e.target.name !== 'gap-skill') return;
   if (e.target.checked) tailor.include.add(e.target.value);
   else tailor.include.delete(e.target.value);
   paintTailor();
 });
 document.addEventListener('input', (e) => {
   if (e.target.id !== 'opt-preview' || !tailor?.report) return;
+  rememberField(e.target);
+  draftEditedAt = Date.now();
   let next;
   try { next = analyze(e.target.value, tailor.jd); } catch { return; }
   const gain = next.ats.total - tailor.report.before.total;
@@ -856,9 +1002,9 @@ document.addEventListener('input', (e) => {
 document.addEventListener('click', async (e) => {
   if (e.target.closest('#raise-report, #raise-inline')) { raise(); return; }
   if (e.target.closest('#use-optimized')) {
-    const text = $('#opt-preview')?.value;
+    const text = readField($('#opt-preview'));
     if (!text) return;
-    els.resume.value = text;
+    writeField(els.resume, text);
     onInput();
     run();
     return;
@@ -905,10 +1051,213 @@ for (const select of [$('#resume-theme'), $('#resume-theme-score')]) {
     select.append(opt);
   }
 }
+const exampleSelect = $('#resume-example');
+for (const example of EXAMPLES) {
+  const opt = document.createElement('option');
+  opt.value = example.id;
+  opt.textContent = example.label;
+  exampleSelect.append(opt);
+}
+
+function scoreDraft(text) {
+  writeField($('#opt-preview'), text);
+  draftEditedAt = Date.now();
+  $('#opt-preview').dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+const AI_MODEL_KEY = 'resume-score:ai-model';
+const AI_KEY_KEY = 'resume-score:openrouter-key';
+
+function selectedModel() {
+  const select = $('#ai-model');
+  if (!select) return 'local';
+  const option = select.options[select.selectedIndex];
+  return option?.value || select.value || 'local';
+}
+
+function contextLabel(n) {
+  if (!n) return '';
+  if (n >= 1000000) return `${Math.round(n / 100000) / 10}M context`;
+  return `${Math.round(n / 1000)}k context`;
+}
+
+function paintModelNote() {
+  const kind = modelKind(selectedModel());
+  const keyField = $('#ai-key-field');
+  if (keyField) keyField.hidden = kind !== 'remote';
+  const note = $('#ai-model-note');
+  if (!note) return;
+  if (kind === 'builtin') note.textContent = 'The built-in editor runs in this browser. The resume is not sent anywhere.';
+  else if (kind === 'device') note.textContent = 'Uses the free model built into this browser, when it has one. The resume is not sent anywhere.';
+  else if (kind === 'download') note.textContent = 'This model downloads once into this browser, then runs here. The resume is not sent anywhere. The first run needs WebGPU and can take several minutes.';
+  else note.textContent = 'This free model runs at OpenRouter. The resume and job description are sent there with your key. Scoring still stays in this browser.';
+}
+
+function fillModels(models) {
+  const select = $('#ai-model');
+  if (!select) return;
+  const saved = (() => { try { return localStorage.getItem(AI_MODEL_KEY) || ''; } catch { return ''; } })();
+  const current = selectedModel() || saved || 'local';
+  select.replaceChildren();
+  const local = document.createElement('optgroup');
+  local.label = 'On this device';
+  for (const [value, label] of [['local', 'Built-in editor'], ['device', 'On-device model']]) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    local.append(opt);
+  }
+  const download = document.createElement('optgroup');
+  download.label = 'Download to this browser';
+  for (const model of DOWNLOAD_MODELS) {
+    const opt = document.createElement('option');
+    opt.value = `mlc:${model.id}`;
+    opt.textContent = `${model.label} · ${model.size}`;
+    download.append(opt);
+  }
+  const remote = document.createElement('optgroup');
+  remote.label = 'Free models';
+  for (const model of models) {
+    const opt = document.createElement('option');
+    opt.value = model.id;
+    opt.textContent = model.context ? `${model.label} · ${contextLabel(model.context)}` : model.label;
+    remote.append(opt);
+  }
+  select.append(local, download, remote);
+  const pick = [...select.options].some((opt) => opt.value === current) ? current : 'local';
+  for (const opt of select.options) opt.selected = opt.value === pick;
+  paintModelNote();
+}
+
+async function loadModels() {
+  fillModels(FALLBACK_MODELS);
+  try {
+    fillModels(await fetchFreeModels());
+  } catch {
+    const status = $('#ai-update-status');
+    if (status && !status.textContent) status.textContent = 'Showing the saved free-model list. The live list did not load.';
+  }
+}
+
+async function applyPrompt(instruction, { rebuild = false } = {}) {
+  const status = $('#ai-update-status');
+  if (!tailor?.report) {
+    if (status) status.textContent = 'Score a resume first.';
+    return;
+  }
+  if (rebuild) {
+    tailor.accept = null;
+    paintTailor();
+  }
+  const source = readField($('#opt-preview'));
+  const allowed = `${tailor.resume}\n${source}`;
+  const model = selectedModel();
+  const buttons = [$('#ai-auto'), $('#ai-apply')].filter(Boolean);
+  buttons.forEach((btn) => { btn.disabled = true; });
+  try {
+  if (model === 'device') {
+    if (status) status.textContent = 'Checking for an on-device model…';
+    let state = 'unavailable';
+    try { state = await modelState(); } catch { state = 'unavailable'; }
+    if (state !== 'ready') {
+      if (status) status.textContent = 'This browser has no on-device model. Choose a free model or the built-in editor.';
+      return;
+    }
+    if (status) status.textContent = 'Updating with the on-device model…';
+    try {
+      const next = await reviseWithModel(source, tailor.jd, instruction);
+      if (next && keepsFacts(allowed, next)) {
+        scoreDraft(next);
+        if (status) status.textContent = 'Updated with the on-device model. Employers, dates, and numbers stayed as written.';
+        return;
+      }
+      if (status) status.textContent = 'The model draft added facts that are not on the resume, so the built-in draft was kept.';
+    } catch (err) {
+      console.error(err);
+      if (status) status.textContent = 'The on-device model did not answer. The built-in draft was kept.';
+    }
+    return;
+  }
+  if (modelKind(model) === 'download') {
+    const label = $('#ai-model')?.options?.[$('#ai-model').selectedIndex]?.textContent || model;
+    try {
+      const next = await reviseWithDownload(model.slice(4), source, tailor.jd, instruction, (text) => {
+        if (status) status.textContent = text;
+      });
+      if (next && keepsFacts(allowed, next)) {
+        scoreDraft(next);
+        if (status) status.textContent = `Updated with ${label}. Employers, dates, and numbers stayed as written.`;
+        return;
+      }
+      if (status) status.textContent = 'That model added facts that are not on the resume, so the draft was kept.';
+    } catch (err) {
+      console.error(err);
+      if (status) status.textContent = err.message || 'The downloaded model did not answer.';
+    }
+    return;
+  }
+  if (model !== 'local') {
+    const key = $('#ai-key')?.value.trim();
+    const label = $('#ai-model')?.options?.[$('#ai-model').selectedIndex]?.textContent || model;
+    if (!key) {
+      if (status) status.textContent = 'Paste an OpenRouter key. Free models still need a free key from openrouter.ai/keys. It stays in this browser.';
+      return;
+    }
+    if (status) status.textContent = `Updating with ${label}…`;
+    try {
+      const next = await reviseWithRemote(model, key, source, tailor.jd, instruction);
+      if (next && keepsFacts(allowed, next)) {
+        scoreDraft(next);
+        if (status) status.textContent = `Updated with ${label}. Employers, dates, and numbers stayed as written.`;
+        return;
+      }
+      if (status) status.textContent = 'That model added facts that are not on the resume, so the draft was kept.';
+    } catch (err) {
+      console.error(err);
+      if (status) status.textContent = err.message || 'The model did not answer.';
+    }
+    return;
+  }
+  if (rebuild) {
+    if (status) status.textContent = 'Auto update applied the checked add and update options with the built-in editor.';
+    return;
+  }
+  const local = localRevise(source, instruction);
+  if (local.text !== source) scoreDraft(local.text);
+  if (status) status.textContent = local.notes.join(' ');
+  } finally {
+    buttons.forEach((btn) => { btn.disabled = false; });
+  }
+}
+
+$('#ai-auto')?.addEventListener('click', () => {
+  applyPrompt('Raise the match to the job. Keep every employer, school, date, and number. Use the job’s wording only for skills the resume already shows.', { rebuild: true });
+});
+$('#ai-apply')?.addEventListener('click', () => {
+  const instruction = $('#ai-prompt')?.value.trim();
+  if (!instruction) {
+    const status = $('#ai-update-status');
+    if (status) status.textContent = 'Write what to change. You can remove a quoted line, replace a quoted phrase, or ask to shorten long bullets.';
+    return;
+  }
+  applyPrompt(instruction);
+});
+$('#ai-model')?.addEventListener('change', () => {
+  try { localStorage.setItem(AI_MODEL_KEY, selectedModel()); } catch { /* storage disabled */ }
+  paintModelNote();
+});
+const aiKey = $('#ai-key');
+if (aiKey) {
+  try { aiKey.value = localStorage.getItem(AI_KEY_KEY) || ''; } catch { /* storage disabled */ }
+  aiKey.addEventListener('input', () => {
+    try { localStorage.setItem(AI_KEY_KEY, aiKey.value); } catch { /* storage disabled */ }
+  });
+}
+loadModels();
 
 try {
   const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-  if (saved) { els.resume.value = saved.resume || ''; els.jd.value = saved.jd || ''; }
+  if (saved) { writeField(els.resume, saved.resume || ''); writeField(els.jd, saved.jd || ''); }
 } catch { /* ignore corrupt storage */ }
 onInput();
 

@@ -15,15 +15,18 @@ const types = {
 };
 
 createServer(async (req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  const file = normalize(join(root, path === '/' ? 'index.html' : path));
+  // /js/v25/main.js and the modules it imports share one directory, so a reload
+  // cannot mix a new main.js with modules the browser kept for hours.
+  let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  urlPath = urlPath.replace(/^\/js\/v\d+\//, '/js/');
+  const file = normalize(join(root, urlPath === '/' ? 'index.html' : urlPath));
   if (!file.startsWith(root.endsWith(sep) ? root : root + sep) || /[\\/](node_modules|tests|\.git)([\\/]|$)/.test(file.slice(root.length - 1))) {
     res.writeHead(403).end('Forbidden');
     return;
   }
   try {
     const body = await readFile(file);
-    res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(body);
   } catch {
     res.writeHead(404).end('Not found');

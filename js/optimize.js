@@ -10,61 +10,106 @@ import { BULLET_RE, escapeRegExp, normalize, splitSentences, stems, wordCount } 
  * only when a bullet already shows that work, or when `includeSkills` lists
  * a name the user confirmed.
  */
-export function optimizeResume(resumeText, jdText, { includeSkills = [], now = new Date() } = {}) {
+const FLUFF_LINE = /\b(results-driven|proven track record|passionate about|cutting-edge|fast-paced|leveraging|seamless experience|dynamic professional)\b/i;
+
+function gate(accept, id, defaultOn) {
+  return accept == null ? defaultOn : accept.has(id);
+}
+
+function offerId(prefix, text) {
+  let h = 0;
+  const s = normalizeSpace(text).toLowerCase();
+  for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) >>> 0;
+  return `${prefix}:${h.toString(36)}`;
+}
+
+function pushOffer(offers, offer) {
+  offers.push(offer);
+  return offer.applied;
+}
+
+export function optimizeResume(resumeText, jdText, { includeSkills = [], accept = null, now = new Date() } = {}) {
   const source = String(resumeText || '').replace(/\r\n?/g, '\n').trim();
   const before = scoreAts(source, jdText, { now });
   const confirmed = new Set(includeSkills.filter((name) => before.skills.some((s) => s.name === name && !s.matched)));
-  const changes = [];
+  const chosen = accept == null ? null : new Set(accept);
+  const offers = [];
   const evidenced = new Set();
 
   let blocks = tagLines(source);
-  ensureHeading(blocks, 'experience', 'Experience', (raw) => looksLikeRole(raw) || BULLET_RE.test(raw), changes);
-  ensureHeading(blocks, 'education', 'Education', (raw) => looksLikeDegree(raw), changes);
-  rewriteBullets(blocks, before, evidenced, changes);
-  const title = chosenTitle(before, headlineOf(blocks) || roleFromLine(blocks));
-  retitle(blocks, title, changes);
+  blocks = collectRemovals(blocks, chosen, offers);
+  ensureHeading(blocks, 'experience', 'Experience', (raw) => looksLikeRole(raw) || BULLET_RE.test(raw), offers, chosen);
+  ensureHeading(blocks, 'education', 'Education', (raw) => looksLikeDegree(raw), offers, chosen);
+  rewriteBullets(blocks, before, evidenced, offers, chosen);
+  const chosenTitleText = chosenTitle(before, headlineOf(blocks) || roleFromLine(blocks));
+  const title = retitle(blocks, chosenTitleText, offers, chosen);
 
+  const oldSummary = sectionBody(blocks, 'summary').join('\n');
   const summaryLines = buildSummary(blocks, before, title, evidenced);
-  blocks = upsertSection(blocks, 'summary', 'Summary', summaryLines);
-  if (summaryLines.length) {
-    changes.push({
+  const summaryAfter = summaryLines.join('\n');
+  if (summaryLines.length && summaryAfter !== oldSummary) {
+    const applied = pushOffer(offers, {
+      id: 'summary',
+      action: oldSummary ? 'update' : 'add',
       kind: 'Summary',
-      title: 'Wrote a summary from jobs already on the resume',
-      note: 'Uses your title, dates, and quantified bullets. The old summary is replaced because stock phrasing does not help a match.',
+      defaultOn: true,
+      applied: gate(chosen, 'summary', true),
+      title: oldSummary ? 'Update the summary from jobs already on the resume' : 'Add a summary from jobs already on the resume',
+      before: oldSummary,
+      after: summaryAfter,
+      note: 'Uses your title, dates, and quantified bullets. Employers, dates, and numbers stay as written.',
     });
+    if (applied) blocks = upsertSection(blocks, 'summary', 'Summary', summaryLines);
   }
 
   const skillItems = skillList(source, blocks, before, evidenced, confirmed, title);
   const skillLines = wrapSkills(skillItems);
   const previousSkills = sectionBody(tagLines(source), 'skills');
-  blocks = upsertSection(blocks, 'skills', 'Skills', skillLines);
-  if (skillLines.join('\n') !== previousSkills.join('\n')) {
+  const skillsAfter = skillLines.join('\n');
+  const skillsBefore = previousSkills.join('\n');
+  if (skillsAfter !== skillsBefore) {
     const added = [...evidenced];
-    changes.push({
+    const applied = pushOffer(offers, {
+      id: 'skills',
+      action: skillsBefore ? 'update' : 'add',
       kind: 'Skills',
-      title: 'Lined skills up with the posting',
+      defaultOn: true,
+      applied: gate(chosen, 'skills', true),
+      title: skillsBefore ? 'Update the skills list for this posting' : 'Add a skills list for this posting',
+      before: skillsBefore,
+      after: skillsAfter,
       note: added.length
-        ? `Job skills you already use come first. Added the posting's name for work your bullets already describe: ${added.join(', ')}.`
+        ? `Job skills you already use come first. Names added only where a bullet already shows the work: ${added.join(', ')}.`
         : 'Job skills you already use come first, under the names the posting uses.',
     });
+    if (applied) blocks = upsertSection(blocks, 'skills', 'Skills', skillLines);
+    else if (confirmed.size) blocks = upsertSection(blocks, 'skills', 'Skills', wrapSkills([...skillTokens(skillsBefore), ...confirmed]));
   }
 
   for (const name of confirmed) {
-    changes.push({
+    pushOffer(offers, {
+      id: `confirmed:${name}`,
+      action: 'add',
       kind: 'Confirmed',
-      title: `Added ${name} to Skills`,
-      note: 'You checked this skill. It is only in the Skills list, not in a bullet, because nothing on the resume shows how you used it. Delete it if you could not discuss it in an interview.',
+      defaultOn: true,
+      applied: true,
+      title: `Add ${name} to Skills`,
+      after: name,
+      note: 'You checked this skill. It is only in the Skills list, not in a bullet, because nothing on the resume shows how you used it.',
     });
   }
-  const changeOrder = { Headline: 0, Section: 1, Summary: 2, Skills: 3, Confirmed: 4, Bullet: 5 };
-  changes.sort((a, b) => changeOrder[a.kind] - changeOrder[b.kind]);
+  const changeOrder = { Headline: 0, Section: 1, Summary: 2, Skills: 3, Confirmed: 4, Bullet: 5, Remove: 6 };
+  const actionOrder = { add: 0, update: 1, remove: 2 };
+  offers.sort((a, b) => actionOrder[a.action] - actionOrder[b.action] || changeOrder[a.kind] - changeOrder[b.kind]);
+  const changes = offers.filter((o) => o.applied);
 
   const text = serialize(blocks);
-  let after = scoreAts(text, jdText, { now });
-  if (after.total < before.total) {
+  const after = scoreAts(text, jdText, { now });
+  if (chosen == null && after.total < before.total) {
     return {
       text: source,
       changes: [],
+      offers: offers.map((o) => ({ ...o, applied: false })),
       gaps: gapList(before, before, confirmed),
       before,
       after: before,
@@ -72,7 +117,34 @@ export function optimizeResume(resumeText, jdText, { includeSkills = [], now = n
     };
   }
 
-  return { text, changes, gaps: gapList(before, after, confirmed), before, after, reverted: false };
+  return { text, changes, offers, gaps: gapList(before, after, confirmed), before, after, reverted: false };
+}
+
+function collectRemovals(blocks, accept, offers) {
+  const kept = [];
+  for (const block of blocks) {
+    const line = block.raw.trim();
+    const removable = !block.blank && !block.heading && block.section === 'summary' && line && !/\d/.test(line) && FLUFF_LINE.test(line);
+    if (!removable) {
+      kept.push(block);
+      continue;
+    }
+    const id = offerId('remove', line);
+    const applied = gate(accept, id, false);
+    pushOffer(offers, {
+      id,
+      action: 'remove',
+      kind: 'Remove',
+      defaultOn: false,
+      applied,
+      title: 'Remove a stock summary line',
+      before: line,
+      after: '',
+      note: 'It has no number. Leave it out if it does not describe real work.',
+    });
+    if (!applied) kept.push(block);
+  }
+  return kept;
 }
 
 // ------------------------------------------------------------------ evidence
@@ -141,7 +213,7 @@ const ROLE_RANGE_RE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a
 
 // ------------------------------------------------------------------ bullets
 
-function rewriteBullets(blocks, before, evidenced, changes) {
+function rewriteBullets(blocks, before, evidenced, offers, accept) {
   const wanted = new Set(before.skills.filter((s) => !s.matched).map((s) => s.name));
   const evidence = EVIDENCE.filter((rule) => wanted.has(rule.name));
   const phrases = phrasePlans(before);
@@ -156,10 +228,26 @@ function rewriteBullets(blocks, before, evidenced, changes) {
       && (wordCount(content) >= 7 || (wordCount(content) >= 4 && /[.!]$/.test(content)));
     if (!marker && !statement) continue;
 
-    const next = rewriteBullet(content, evidence, phrases, used, evidenced);
+    const trialUsed = new Set(used);
+    const trialEvidence = new Set(evidenced);
+    const next = rewriteBullet(content, evidence, phrases, trialUsed, trialEvidence);
     if (!next || normalizeSpace(next) === normalizeSpace(content)) continue;
+    const id = offerId('bullet', content);
+    const applied = pushOffer(offers, {
+      id,
+      action: 'update',
+      kind: 'Bullet',
+      defaultOn: true,
+      applied: gate(accept, id, true),
+      title: 'Update a bullet',
+      before: content,
+      after: next,
+      note: 'Wording only. The employer, dates, and numbers stay as written.',
+    });
+    if (!applied) continue;
     block.raw = `${marker || '- '}${next}`;
-    changes.push({ kind: 'Bullet', title: 'Rewrote a bullet', before: content, after: next });
+    for (const name of trialEvidence) evidenced.add(name);
+    for (const key of trialUsed) used.add(key);
   }
 }
 
@@ -320,20 +408,24 @@ function chosenTitle(ats, headline) {
   return jdTitle;
 }
 
-function retitle(blocks, title, changes) {
-  if (!title) return;
-  const idx = headlineIndex(blocks);
-  if (idx < 0) return;
-  const current = blocks[idx].raw.trim();
-  if (current.toLowerCase() === title.toLowerCase()) return;
-  blocks[idx].raw = title;
-  changes.push({
+function retitle(blocks, title, offers, accept) {
+  const current = headlineOf(blocks);
+  if (!title) return current;
+  if (!current || current.toLowerCase() === title.toLowerCase()) return current || title;
+  const applied = pushOffer(offers, {
+    id: 'headline',
+    action: 'update',
     kind: 'Headline',
-    title: 'Matched the job title',
+    defaultOn: true,
+    applied: gate(accept, 'headline', true),
+    title: 'Update the headline to the job title',
     before: current,
     after: title,
-    note: 'The posting and your dates support this title. Change it back if it overstates your level.',
+    note: 'The posting and your dates support this title. Turn it off if it overstates your level.',
   });
+  if (!applied) return current;
+  blocks[headlineIndex(blocks)].raw = title;
+  return title;
 }
 
 function buildSummary(blocks, before, title, evidenced) {
@@ -484,16 +576,27 @@ function upsertSection(blocks, section, heading, bodyLines) {
   return [...trimmed, { raw: '', section: 'header', blank: true }, ...created];
 }
 
-function ensureHeading(blocks, section, heading, predicate, changes) {
+function ensureHeading(blocks, section, heading, predicate, offers, accept) {
   if (blocks.some((b) => b.heading && b.section === section)) return;
   const idx = blocks.findIndex((b) => !b.heading && !b.blank && b.section !== 'education' && b.section !== section && predicate(b.raw));
   if (idx < 0) return;
+  const id = `section:${section}`;
+  const applied = pushOffer(offers, {
+    id,
+    action: 'add',
+    kind: 'Section',
+    defaultOn: true,
+    applied: gate(accept, id, true),
+    title: `Add an “${heading}” heading`,
+    after: heading,
+    note: 'Applicant tracking systems look for this standard heading.',
+  });
+  if (!applied) return;
   blocks.splice(idx, 0, { raw: heading, section, heading: true });
   for (let i = idx + 1; i < blocks.length; i++) {
     if (blocks[i].heading) break;
     blocks[i].section = section;
   }
-  changes.push({ kind: 'Section', title: `Added an “${heading}” heading`, note: 'Applicant tracking systems look for this standard heading.' });
 }
 
 function sectionBody(blocks, section) {

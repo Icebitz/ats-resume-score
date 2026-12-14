@@ -78,6 +78,26 @@ test('a summary fact that appears nowhere else is kept', () => {
   assert.match(result.text, /30/);
 });
 
+test('raise options can drop one update and can remove a stock line', () => {
+  const full = optimizeResume(SAMPLE_RESUME, SAMPLE_JD, { now: NOW });
+  const bullet = full.offers.find((o) => o.kind === 'Bullet' && o.action === 'update');
+  const removal = full.offers.find((o) => o.action === 'remove');
+  assert.ok(bullet);
+  assert.ok(removal);
+  assert.equal(removal.defaultOn, false);
+  assert.equal(removal.applied, false);
+
+  const withoutBullet = full.offers.filter((o) => o.defaultOn !== false && o.id !== bullet.id).map((o) => o.id);
+  const partial = optimizeResume(SAMPLE_RESUME, SAMPLE_JD, { now: NOW, accept: withoutBullet });
+  assert.ok(partial.text.includes(bullet.before));
+  assert.equal(partial.offers.find((o) => o.id === bullet.id).applied, false);
+
+  const withRemoval = full.offers.filter((o) => o.id !== 'summary' && (o.defaultOn !== false || o.id === removal.id)).map((o) => o.id);
+  const cut = optimizeResume(SAMPLE_RESUME, SAMPLE_JD, { now: NOW, accept: withRemoval });
+  assert.equal(cut.text.includes('Results-driven'), false);
+  assert.equal(cut.offers.find((o) => o.id === removal.id).applied, true);
+});
+
 test('a hyphenated role is not cut off', () => {
   const resume = `Ada Lovelace
 ada@example.com

@@ -49,3 +49,91 @@ B.S. in Computer Science, Oregon State University, 2018
 
 Skills
 JavaScript, TypeScript, React, Redux, HTML, CSS, Sass, Jest, Webpack, Git, Figma`;
+
+const BACKEND_JD = `Backend Engineer
+
+About Harbor
+Harbor runs billing software for independent clinics. The team is small and ships weekly.
+
+What you'll do
+- Design and maintain services in Python and PostgreSQL
+- Build REST APIs used by the billing app
+- Improve reliability of the payment workers
+- Review code and keep CI/CD pipelines healthy
+
+Requirements
+- 4+ years of backend development
+- Strong Python and PostgreSQL
+- Experience with REST APIs, Docker, and AWS
+- Bachelor's degree or equivalent experience`;
+
+const BACKEND_RESUME = `Priya Shah
+Backend Engineer
+priya.shah@email.com | (555) 014-2281 | Seattle, WA
+
+Summary
+Backend engineer who likes plain services and boring deploys.
+
+Experience
+Backend Engineer, Harbor Ledger — Apr 2021 – Present
+- Built the claims API in Python and PostgreSQL, handling 18k invoices a day.
+- Cut failed payment jobs from 6% to 1.4% by retrying on the queue with idempotency keys.
+- Moved 12 services into Docker and deployed them with GitHub Actions.
+- Responsible for the on-call rotation and writing runbooks.
+
+Software Engineer, Northline — Jul 2018 – Mar 2021
+- Developed internal REST endpoints in Python for a warehouse team of 40 people.
+- Wrote pytest coverage for the billing module, from 22% to 71%.
+
+Education
+B.S. in Computer Science, University of Washington, 2018
+
+Skills
+Python, PostgreSQL, REST, Docker, Git, Linux`;
+
+const ANALYST_JD = `Data Analyst
+
+About Fieldnote
+Fieldnote sells scheduling tools to school districts.
+
+What you'll do
+- Build dashboards in SQL and Tableau
+- Track activation, retention, and support volume
+- Partner with product on experiment readouts
+- Document metric definitions for the team
+
+Requirements
+- 3+ years of analytics experience
+- Strong SQL
+- Experience with Tableau or Looker and Excel
+- Comfort explaining numbers to non-analysts
+- Bachelor's degree`;
+
+const ANALYST_RESUME = `Chris Alvarez
+Data Analyst
+chris.alvarez@email.com | (555) 019-4402 | Austin, TX
+
+Summary
+Analyst who writes the query before the slide.
+
+Experience
+Data Analyst, Fieldnote — Jan 2022 – Present
+- Built a Tableau workbook for 90 school districts, replacing a weekly Excel pack that took 6 hours.
+- Defined the activation metric in SQL and cut disputed numbers in the Monday review from 8 tickets to 1.
+- Reported a pricing test that lifted paid conversion from 11% to 14% over 6 weeks.
+
+Operations Analyst, Mesa Clinics — Jun 2019 – Dec 2021
+- Tracked appointment no-shows in SQL and Excel for 14 clinics.
+- Automated a Monday census file, saving coordinators about 3 hours a week.
+
+Education
+B.A. in Economics, University of Texas, 2019
+
+Skills
+SQL, Excel, Tableau, Python`;
+
+export const EXAMPLES = [
+  { id: 'frontend', label: 'Frontend engineer', resume: SAMPLE_RESUME, jd: SAMPLE_JD },
+  { id: 'backend', label: 'Backend engineer', resume: BACKEND_RESUME, jd: BACKEND_JD },
+  { id: 'analyst', label: 'Data analyst', resume: ANALYST_RESUME, jd: ANALYST_JD },
+];
