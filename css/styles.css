@@ -285,7 +285,9 @@ textarea:focus { outline: none; }
   font: 500 12.5px var(--sans);
 }
 select:focus,
-select:focus-visible { outline: none; }
+select:focus-visible,
+input:focus,
+input:focus-visible { outline: none; }
 
 .scorecard {
   display: grid;

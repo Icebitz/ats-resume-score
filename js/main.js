@@ -2,7 +2,6 @@ import { analyze } from './analyze.js';
 import { DOWNLOAD_MODELS, FALLBACK_MODELS, fetchFreeModels, keepsFacts, localRevise, modelKind, modelState, reviseWithDownload, reviseWithModel, reviseWithRemote } from './ai-edit.js';
 import { detectAi } from './ai-detect.js';
 import { optimizeResume } from './optimize.js';
-import { EXAMPLES } from './sample.js';
 import { downloadBlob, resumeFilename, resumePreviewHtml, resumeThemes, resumeToDocx, resumeToPdf } from './export.js';
 import { BULLET_ISSUES } from './recommend.js';
 import { escapeHtml as esc, wordCount } from './text.js';
@@ -946,16 +945,6 @@ document.addEventListener('change', (e) => {
     paintSheets();
     return;
   }
-  if (e.target.id === 'resume-example') {
-    const option = e.target.options[e.target.selectedIndex];
-    const id = option?.value || '';
-    e.target.selectedIndex = 0;
-    const example = EXAMPLES.find((item) => item.id === id);
-    if (!example) return;
-    writeField(els.jd, example.jd.trim());
-    placeResume(example.resume.trim(), `Loaded the ${example.label} example. Score it when the preview looks right.`);
-    return;
-  }
   if (!tailor) return;
   if (e.target.name === 'raise-offer') {
     const id = e.target.value;
@@ -1050,13 +1039,6 @@ for (const select of [$('#resume-theme'), $('#resume-theme-score')]) {
     opt.textContent = theme.label;
     select.append(opt);
   }
-}
-const exampleSelect = $('#resume-example');
-for (const example of EXAMPLES) {
-  const opt = document.createElement('option');
-  opt.value = example.id;
-  opt.textContent = example.label;
-  exampleSelect.append(opt);
 }
 
 function scoreDraft(text) {
