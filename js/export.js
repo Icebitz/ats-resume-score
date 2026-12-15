@@ -1,4 +1,4 @@
-import { headingKey } from './parse.js';
+import { sectionKey } from './parse.js';
 import { BULLET_RE, escapeHtml, stripBullet, wordCount } from './text.js';
 
 const PAGE_W = 612;
@@ -97,14 +97,19 @@ export function resumeBlocks(text) {
   let section = '';
   let mode = '';
   let listRun = false;
-  for (const raw of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
     const trimmed = raw.trim().replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
     if (!trimmed) {
       listRun = false;
       if (blocks.length && blocks.at(-1).kind !== 'gap') blocks.push({ kind: 'gap' });
       continue;
     }
-    const key = headingKey(trimmed);
+    let next = '';
+    for (let j = i + 1; j < lines.length; j++) {
+      if (lines[j].trim()) { next = lines[j].trim(); break; }
+    }
+    const key = sectionKey(trimmed, section, next);
     if (!named) {
       named = true;
       if (!key && !BULLET_RE.test(raw) && trimmed.length <= 80) {

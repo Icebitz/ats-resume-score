@@ -98,6 +98,47 @@ test('raise options can drop one update and can remove a stock line', () => {
   assert.equal(cut.offers.find((o) => o.id === removal.id).applied, true);
 });
 
+test('a vertical skills list keeps every skill', () => {
+  const resume = `Sam Patel
+sam@example.com
+
+Experience
+Engineer, Jan 2019 - Present
+- Built an API used by 12 analysts.
+
+Technical Skills
+• Python
+• React
+• PostgreSQL
+• FastAPI
+`;
+  const jd = 'Backend Engineer\nRequirements\n- Python\n- React\n- PostgreSQL\n';
+  const result = optimizeResume(resume, jd, { now: NOW });
+  const skills = result.text.split(/Technical Skills\n/)[1] || '';
+  for (const name of ['Python', 'React', 'PostgreSQL', 'FastAPI']) assert.match(skills, new RegExp(name));
+  assert.ok(skills.split('\n').filter(Boolean).length >= 4, skills);
+});
+
+test('skills written without commas are still collected', () => {
+  const resume = `Sam Patel
+sam@example.com
+
+Experience
+Engineer, Jan 2019 - Present
+- Built an API used by 12 analysts.
+
+Technical Skills
+Python JavaScript TypeScript React PostgreSQL MongoDB Docker Kubernetes Git FastAPI
+`;
+  const jd = 'Backend Engineer\nRequirements\n- Python\n- React\n- PostgreSQL\n';
+  const result = optimizeResume(resume, jd, { now: NOW });
+  assert.match(result.text, /Python/);
+  assert.match(result.text, /React/);
+  assert.match(result.text, /PostgreSQL/);
+  assert.match(result.text, /FastAPI/);
+  assert.match(result.text, /JavaScript/);
+});
+
 test('a hyphenated role is not cut off', () => {
   const resume = `Ada Lovelace
 ada@example.com

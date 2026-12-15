@@ -114,9 +114,9 @@ const SPEC = {
 // Skills whose short names collide with ordinary words need a case-sensitive pattern on the original text.
 const CASE_SENSITIVE = [
   { name: 'Go', cat: 'language', re: /(?<![\w.#+-])Go(?![\w#+-])(?=\s*(?:[,/;)]|and\b|or\b|lang\b|$))/m },
-  { name: 'C', cat: 'language', re: /(?<![\w.#+/-])C(?![\w#+-])(?=\s*[,/;)])/ },
+  { name: 'C', cat: 'language', re: /(?<![\w.#+/-])C(?![\w#+-])(?=\s*(?:[,/;)]|$))/m },
   { name: 'Excel', cat: 'data', re: /(?<![\w-])(?:Microsoft |MS )?Excel(?!\s+(?:at|in|with)\b)(?![\w-])/ },
-  { name: 'R', cat: 'data', re: /(?<![\w.#+&/-])R(?![\w#+&'-])(?=\s*[,/;)])/ },
+  { name: 'R', cat: 'data', re: /(?<![\w.#+&/-])R(?![\w#+&'-])(?=\s*(?:[,/;)]|$))/m },
 ];
 
 function aliasToRegex(alias) {

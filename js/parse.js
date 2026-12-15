@@ -12,9 +12,29 @@ const RESUME_HEADINGS = [
 ];
 
 export function headingKey(line) {
-  const t = line.replace(/[:\-–—_=*#|]+$/g, '').replace(/^[#*\s]+/, '').trim().toLowerCase();
+  const t = headingLabel(line);
   if (!t || t.split(/\s+/).length > 5 || /[.!?,]$/.test(t)) return null;
   for (const [key, re] of RESUME_HEADINGS) if (re.test(t)) return key;
+  return null;
+}
+
+// Category labels inside a skills section ("Languages", "Frameworks") are not new resume sections.
+const SKILL_SUBHEAD = /^(languages?|programming languages?|spoken languages?|frameworks?( (and|&) libraries)?|libraries|databases?|tools( (and|&) (technologies|platforms))?|platforms?|cloud( (and|&) devops)?|devops|frontend|backend|front[\s-]end|back[\s-]end|testing|security|soft skills|technologies|markup|styling|mobile|infrastructure|other( skills| technologies)?|additional( skills| technologies)?)$/;
+const HUMAN_LANGUAGE = /^(english|spanish|french|german|czech|chinese|mandarin|hindi|arabic|portuguese|japanese|korean|italian|russian|ukrainian|polish|dutch|turkish|vietnamese|slovak|native|fluent|bilingual|conversational)\b/i;
+
+function headingLabel(line) {
+  return String(line || '').replace(/[:\-–—_=*#|]+$/g, '').replace(/^[#*\s]+/, '').trim().toLowerCase();
+}
+
+/**
+ * Heading for this line. A skill-category label stays in the skills section
+ * when the next line is another skill, and a real Languages section still breaks out.
+ */
+export function sectionKey(line, current = '', nextLine = '') {
+  const key = headingKey(line);
+  if (!key || current !== 'skills') return key;
+  if (key === 'skills' || !SKILL_SUBHEAD.test(headingLabel(line))) return key;
+  if (HUMAN_LANGUAGE.test(String(nextLine || '').trim())) return key;
   return null;
 }
 
@@ -32,14 +52,17 @@ export function parseResume(text) {
 
   const sections = { header: [] };
   let current = 'header';
-  for (const line of lines) {
-    const key = headingKey(line.raw.trim());
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.raw.trim();
+    if (!trimmed) continue;
+    const key = sectionKey(trimmed, current, nextContent(lines, i));
     if (key) {
       current = key;
       sections[current] ??= [];
       continue;
     }
-    if (line.raw.trim()) (sections[current] ??= []).push(line);
+    (sections[current] ??= []).push(line);
   }
 
   const bullets = [];
@@ -61,6 +84,86 @@ export function parseResume(text) {
     keys.flatMap((k) => (sections[k] || []).map((l) => l.raw)).join('\n');
 
   return { lines, sections, bullets, sectionText, hasSection: (k) => Boolean(sections[k]) };
+}
+
+function nextContent(lines, index) {
+  for (let i = index + 1; i < lines.length; i++) {
+    const trimmed = lines[i].raw.trim();
+    if (trimmed) return trimmed;
+  }
+  return '';
+}
+
+/**
+ * Rebuild text from PDF.js text items. A skills list is often one item per row
+ * or per cell, and joining those items with no space turns "Python" + "React"
+ * into "PythonReact", which no longer matches either skill.
+ */
+export function layoutPdfText(items) {
+  if (!items?.length) return '';
+  const runs = [];
+  for (const item of items) {
+    if (!item?.str) continue;
+    const t = item.transform;
+    if (!Array.isArray(t)) {
+      runs.push({ str: item.str, x: null, eol: Boolean(item.hasEOL) });
+      continue;
+    }
+    const size = Math.hypot(t[2], t[3]) || item.height || 10;
+    runs.push({
+      str: item.str,
+      x: t[4],
+      y: t[5],
+      w: item.width || 0,
+      size,
+    });
+  }
+  if (!runs.length) return '';
+  if (runs.some((run) => run.x == null)) {
+    const lines = [];
+    let line = '';
+    for (const run of runs) {
+      line += run.str;
+      if (run.eol) {
+        lines.push(line.replace(/[ \t]+$/g, ''));
+        line = '';
+      }
+    }
+    if (line) lines.push(line.replace(/[ \t]+$/g, ''));
+    return lines.join('\n');
+  }
+
+  runs.sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines = [];
+  for (const run of runs) {
+    const line = lines.at(-1);
+    const tol = Math.max(line?.size || 0, run.size) * 0.45;
+    if (line && Math.abs(line.y - run.y) <= tol) {
+      line.runs.push(run);
+      line.size = Math.max(line.size, run.size);
+    } else {
+      lines.push({ y: run.y, size: run.size, runs: [run] });
+    }
+  }
+  return lines.map((line) => joinPdfRuns(line.runs, line.size)).join('\n');
+}
+
+function joinPdfRuns(runs, size) {
+  const parts = [...runs].sort((a, b) => a.x - b.x);
+  let text = '';
+  let end = null;
+  const gapForSpace = Math.max(0.8, size * 0.12);
+  for (let i = 0; i < parts.length; i++) {
+    const run = parts[i];
+    const prev = parts[i - 1];
+    const wrapped = prev && run.x <= prev.x + 1;
+    const gap = end != null && run.x - end > gapForSpace;
+    if (prev && (gap || wrapped) && !/\s$/.test(text) && !/^\s/.test(run.str)) text += wrapped ? '\n' : ' ';
+    text += run.str;
+    const width = run.w > 0 ? run.w : run.str.length * size * 0.45;
+    end = run.x + width;
+  }
+  return text.replace(/[ \t]+$/g, '');
 }
 
 function looksLikeRoleLine(s) {

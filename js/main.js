@@ -1,4 +1,5 @@
 import { analyze } from './analyze.js';
+import { layoutPdfText } from './parse.js';
 import { DOWNLOAD_MODELS, FALLBACK_MODELS, fetchFreeModels, keepsFacts, localRevise, modelKind, modelState, reviseWithDownload, reviseWithModel, reviseWithRemote } from './ai-edit.js';
 import { detectAi } from './ai-detect.js';
 import { optimizeResume } from './optimize.js';
@@ -641,14 +642,7 @@ function readAsText(file, onRatio) {
 }
 
 function itemsToText(items) {
-  const lines = [];
-  let line = '';
-  for (const item of items) {
-    line += item.str;
-    if (item.hasEOL) { lines.push(line); line = ''; }
-  }
-  if (line) lines.push(line);
-  return lines.map((l) => l.replace(/\s+$/, '')).join('\n');
+  return layoutPdfText(items);
 }
 
 async function pdfToText(file, onProgress) {

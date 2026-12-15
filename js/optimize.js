@@ -1,6 +1,6 @@
 import { analyzeBullet, scoreAts } from './ats.js';
 import { plainDraft } from './ai-detect.js';
-import { headingKey, resumeYears } from './parse.js';
+import { resumeYears, sectionKey } from './parse.js';
 import { findSkills } from './skills.js';
 import { BULLET_RE, escapeRegExp, normalize, splitSentences, stems, wordCount } from './text.js';
 
@@ -62,11 +62,12 @@ export function optimizeResume(resumeText, jdText, { includeSkills = [], accept 
     if (applied) blocks = upsertSection(blocks, 'summary', 'Summary', summaryLines);
   }
 
-  const skillItems = skillList(source, blocks, before, evidenced, confirmed, title);
-  const skillLines = wrapSkills(skillItems);
   const previousSkills = sectionBody(tagLines(source), 'skills');
-  const skillsAfter = skillLines.join('\n');
   const skillsBefore = previousSkills.join('\n');
+  const layout = skillLayout(skillsBefore);
+  const skillItems = skillList(source, blocks, before, evidenced, confirmed, title);
+  const skillLines = wrapSkills(skillItems, layout);
+  const skillsAfter = skillLines.join('\n');
   if (skillsAfter !== skillsBefore) {
     const added = [...evidenced];
     const applied = pushOffer(offers, {
@@ -83,7 +84,7 @@ export function optimizeResume(resumeText, jdText, { includeSkills = [], accept 
         : 'Job skills you already use come first, under the names the posting uses.',
     });
     if (applied) blocks = upsertSection(blocks, 'skills', 'Skills', skillLines);
-    else if (confirmed.size) blocks = upsertSection(blocks, 'skills', 'Skills', wrapSkills([...skillTokens(skillsBefore), ...confirmed]));
+    else if (confirmed.size) blocks = upsertSection(blocks, 'skills', 'Skills', wrapSkills([...skillTokens(skillsBefore), ...confirmed], layout));
   }
 
   for (const name of confirmed) {
@@ -513,8 +514,20 @@ function skillList(source, blocks, before, evidenced, confirmed, title) {
   return [...canonical, ...rest];
 }
 
-function wrapSkills(items) {
+function skillLayout(text) {
+  const lines = String(text || '').split('\n').map((line) => line.trim()).filter(Boolean);
+  if (lines.length < 2) return 'inline';
+  const bullets = lines.filter((line) => BULLET_RE.test(line)).length;
+  if (bullets >= 2 && bullets >= lines.length * 0.5) return 'bullet';
+  const single = lines.filter((line) => wordCount(line.replace(BULLET_RE, '')) <= 4 && !/[,;|]/.test(line)).length;
+  if (single >= 3 && single >= lines.length * 0.6) return 'lines';
+  return 'inline';
+}
+
+function wrapSkills(items, layout = 'inline') {
   if (!items.length) return [];
+  if (layout === 'bullet') return items.map((item) => `• ${item}`);
+  if (layout === 'lines') return items;
   const lines = [];
   for (let i = 0; i < items.length; i += 10) lines.push(items.slice(i, i + 10).join(', '));
   return lines;
@@ -530,10 +543,15 @@ function gapList(before, after, confirmed) {
 // ------------------------------------------------------------------ document editing
 
 function tagLines(text) {
+  const rows = String(text || '').split('\n');
   let section = 'header';
-  return String(text || '').split('\n').map((raw) => {
+  return rows.map((raw, i) => {
     if (!raw.trim()) return { raw, section, blank: true };
-    const key = headingKey(raw.trim());
+    let next = '';
+    for (let j = i + 1; j < rows.length; j++) {
+      if (rows[j].trim()) { next = rows[j].trim(); break; }
+    }
+    const key = sectionKey(raw.trim(), section, next);
     if (key) {
       section = key;
       return { raw: raw.trim(), section, heading: true };
@@ -661,9 +679,14 @@ function splitMarker(raw) {
 
 function skillTokens(text) {
   return String(text || '')
-    .split(/[,|•·\n]/)
-    .map((s) => s.replace(/^[\s\-–—*]+/, '').replace(/[.\s]+$/, '').trim())
-    .filter((s) => s && wordCount(s) <= 5 && !/:\s*$/.test(s));
+    .split(/[,;|\t\n]|[•·▪●►]/)
+    .map((s) => s.replace(/^(?:[\s\-–—*]+|\d{1,2}[.)]\s*)+/, '').replace(/[.\s]+$/, '').trim())
+    .filter((s) => s && !/:\s*$/.test(s))
+    .flatMap((s) => {
+      if (wordCount(s) <= 5) return [s];
+      const hits = [...findSkills(s, normalize(s)).keys()];
+      return hits.length ? hits : [];
+    });
 }
 
 function titleHas(title, skill) {

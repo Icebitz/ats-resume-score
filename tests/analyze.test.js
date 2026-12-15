@@ -4,7 +4,7 @@ import { analyze } from '../js/analyze.js';
 import { analyzeBullet } from '../js/ats.js';
 import { detectAi, plainDraft } from '../js/ai-detect.js';
 import { findSkills } from '../js/skills.js';
-import { parseResume, resumeYears, extractTitle, parseJobDescription, requiredYears, requiredEducation } from '../js/parse.js';
+import { layoutPdfText, parseResume, resumeYears, extractTitle, parseJobDescription, requiredYears, requiredEducation } from '../js/parse.js';
 import { normalize, stem } from '../js/text.js';
 import { SAMPLE_JD, SAMPLE_RESUME } from '../js/sample.js';
 
@@ -135,6 +135,74 @@ test('the target title scores fully only from the headline or summary', () => {
 test('a first-person bullet is flagged', () => {
   const bullet = analyzeBullet('I improved the pipeline for my team by 20%.');
   assert.ok(bullet.issues.includes('first-person'));
+});
+
+test('a skills section written as a list matches each item', () => {
+  const jd = 'Engineer\nRequirements:\n- Python\n- React\n- PostgreSQL\n- C\n- R\n';
+  const resume = `Skills
+Languages
+• Python
+• C
+• R
+Frameworks
+• React
+Databases
+• PostgreSQL
+Experience
+Engineer, Jan 2020 - Present
+- Wrote internal tools for the billing team.
+`;
+  const body = parseResume(resume).sectionText(['skills']);
+  assert.match(body, /Python/);
+  assert.match(body, /React/);
+  assert.match(body, /PostgreSQL/);
+  const ats = analyze(resume, jd, { now: NOW }).ats;
+  for (const name of ['Python', 'React', 'PostgreSQL', 'C', 'R']) {
+    const skill = ats.skills.find((s) => s.name === name);
+    assert.equal(skill?.evidence, 'list', name);
+  }
+});
+
+test('a spoken-languages section after skills stays separate', () => {
+  const resume = `Skills
+Python, React
+
+Languages
+English — Native
+Czech — Fluent
+`;
+  const parsed = parseResume(resume);
+  assert.match(parsed.sectionText(['skills']), /Python/);
+  assert.equal(/English/.test(parsed.sectionText(['skills'])), false);
+  assert.match(parsed.sectionText(['other']), /English/);
+});
+
+test('pdf skill rows and cells stay separate words', () => {
+  const rows = layoutPdfText([
+    { str: 'Python', transform: [11, 0, 0, 11, 72, 700], width: 40, height: 11 },
+    { str: 'React', transform: [11, 0, 0, 11, 72, 684], width: 32, height: 11 },
+    { str: 'PostgreSQL', transform: [11, 0, 0, 11, 72, 668], width: 62, height: 11 },
+  ]);
+  assert.equal(rows, 'Python\nReact\nPostgreSQL');
+  const cells = layoutPdfText([
+    { str: 'Python', transform: [11, 0, 0, 11, 72, 700], width: 36, height: 11 },
+    { str: 'React', transform: [11, 0, 0, 11, 140, 700], width: 30, height: 11 },
+  ]);
+  assert.equal(cells, 'Python React');
+  assert.ok(skillNames(cells).includes('Python'));
+  assert.ok(skillNames(cells).includes('React'));
+  assert.equal(layoutPdfText([
+    { str: 'Pyt', transform: [11, 0, 0, 11, 72, 700], width: 16, height: 11 },
+    { str: 'hon', transform: [11, 0, 0, 11, 88, 700], width: 16, height: 11 },
+  ]), 'Python');
+  assert.equal(layoutPdfText([
+    { str: 'Python', transform: [11, 0, 0, 11, 72, 700], width: 40, height: 11 },
+    { str: 'React', transform: [11, 0, 0, 11, 72, 696], width: 32, height: 11 },
+  ]), 'Python\nReact');
+  assert.equal(layoutPdfText([
+    { str: 'Python, ', hasEOL: false },
+    { str: 'React', hasEOL: true },
+  ]), 'Python, React');
 });
 
 test('plainDraft swaps stock words and keeps grammar', () => {
