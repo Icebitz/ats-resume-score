@@ -193,12 +193,27 @@ function skillEvidence(sections) {
   return 'other';
 }
 
+function hasPhone(text) {
+  const cleaned = text
+    .replace(/https?:\/\/\S+|www\.\S+/gi, ' ')
+    .replace(/\b(?:[a-z0-9-]+\.)*(?:linkedin|github|behance|dribbble)\.[a-z]{2,}(?:\/\S*)?/gi, ' ')
+    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, ' ');
+  const candidates = cleaned.match(/\+?\d[\d\s().-]{6,}\d/g) || [];
+  return candidates.some((raw) => {
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length < 8 || digits.length > 15) return false;
+    if (/^(?:19|20)\d{2}(?:19|20)\d{2}$/.test(digits)) return false;
+    if (/^\d{8,9}$/.test(raw.trim())) return false;
+    return true;
+  });
+}
+
 function formatChecks(text, resume, words, now) {
   const checks = [];
   const add = (label, value, weight, tip) => checks.push({ label, value: clamp(value), weight, tip });
   const header = resume.sectionText(['header']);
   add('Email address', /[\w.+-]+@[\w-]+\.[\w.]+/.test(text) ? 1 : 0, 2, 'Put an email address in the header so the ATS can create a contact record.');
-  add('Phone number', /(?:\+?\d[\d\s().-]{7,}\d)/.test(text) ? 1 : 0, 1.5, 'Add a phone number to the header.');
+  add('Phone number', hasPhone(text) ? 1 : 0, 1.5, 'Add a phone number to the header.');
   add('City or region', (/\b[A-Z][a-zA-Z.'-]+,\s*(?:[A-Z]{2}|[A-Z][a-z]{2,})\b/.test(header) || /\bremote\b/i.test(header)) ? 1 : 0, 0.75, 'Put a city and region, or “Remote”, in the header. Recruiters filter on location.');
   add('LinkedIn or portfolio link', /linkedin\.com|github\.com|behance\.net|dribbble\.com|https?:\/\/|www\./i.test(text) ? 1 : 0, 0.5, 'A LinkedIn or portfolio URL helps recruiters verify your work.');
   add('"Experience" section heading', resume.hasSection('experience') ? 1 : 0, 2, 'Use a plain "Experience" or "Work Experience" heading; creative headings confuse parsers.');

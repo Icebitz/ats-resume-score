@@ -15,7 +15,7 @@ const types = {
 };
 
 createServer(async (req, res) => {
-  // /js/v25/main.js and the modules it imports share one directory, so a reload
+  // /js/v26/main.js and the modules it imports share one directory, so a reload
   // cannot mix a new main.js with modules the browser kept for hours.
   let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   urlPath = urlPath.replace(/^\/js\/v\d+\//, '/js/');

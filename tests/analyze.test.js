@@ -11,6 +11,33 @@ import { SAMPLE_JD, SAMPLE_RESUME } from '../js/sample.js';
 const NOW = new Date('2026-12-01T00:00:00Z');
 const skillNames = (t) => [...findSkills(t, normalize(t)).keys()];
 
+function phoneCheck(resume) {
+  return analyze(resume, SAMPLE_JD, { now: NOW }).ats.format.checks.find((check) => check.label === 'Phone number');
+}
+
+test('a phone check ignores numbers inside a profile link', () => {
+  const resume = `Vitalii Kampo
+Agentic AI Engineer
+Prague, Czechia • vitaliikampo@gmail.com • linkedin.com/n/vitalii-kampo-721705450
+
+Summary
+Agentic AI engineer with 7 years of experience in software architecture.
+
+Experience
+Agentic AI Engineer — Sep 2023 – Present
+- Improved system performance by 20%.
+
+Education
+B.S. in Computer Science, 2018
+
+Skills
+Python, React`;
+  assert.equal(phoneCheck(resume).value, 0);
+  assert.equal(phoneCheck(SAMPLE_RESUME).value, 1);
+  assert.equal(phoneCheck('Ada Lovelace\nada@email.com\n+420 777 123 456').value, 1);
+  assert.equal(phoneCheck('Ada Lovelace\nada@email.com\n2018-2021').value, 0);
+});
+
 test('sample produces a complete, plausible report', () => {
   const { ats, ai, advice } = analyze(SAMPLE_RESUME, SAMPLE_JD, { now: NOW });
   assert.ok(ats.total > 40 && ats.total < 90, `total ${ats.total}`);
