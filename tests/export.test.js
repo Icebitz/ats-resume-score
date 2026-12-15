@@ -215,6 +215,167 @@ test('a document theme changes the saved resume', async () => {
   assert.match(slatePdf, /\$12M/);
 });
 
+test('professional templates change the preview and the saved resume', async () => {
+  const executive = resumePreviewHtml(draft, 'executive');
+  const corporate = resumePreviewHtml(draft, 'corporate');
+  const modern = resumePreviewHtml(draft, 'modern');
+  const traditional = resumePreviewHtml(draft, 'traditional');
+  const minimal = resumePreviewHtml(draft, 'minimal');
+  const analyst = resumePreviewHtml(draft, 'analyst');
+  assert.match(executive, /sheet-executive/);
+  assert.match(executive, /has-heading-rule/);
+  assert.match(executive, /SUMMARY/);
+  assert.match(corporate, /sheet-corporate/);
+  assert.match(corporate, /JORDAN LEE/);
+  assert.match(modern, /sheet-modern/);
+  assert.match(modern, /has-name-rule/);
+  assert.match(modern, />Summary</);
+  assert.match(traditional, /sheet-traditional/);
+  assert.match(traditional, /is-centered/);
+  assert.match(traditional, />Summary</);
+  assert.equal(traditional.includes('SUMMARY'), false);
+  assert.match(minimal, /sheet-minimal/);
+  assert.match(minimal, /SUMMARY/);
+  assert.match(analyst, /sheet-analyst/);
+  assert.match(analyst, /is-tight/);
+
+  const executiveDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'executive').arrayBuffer()))['word/document.xml'];
+  const corporateDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'corporate').arrayBuffer()))['word/document.xml'];
+  const analystDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'analyst').arrayBuffer()))['word/document.xml'];
+  const minimalDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'minimal').arrayBuffer()))['word/document.xml'];
+  assert.match(executiveDoc, /Georgia/);
+  assert.match(executiveDoc, /1B3A4B/);
+  assert.match(executiveDoc, />SUMMARY</);
+  assert.match(executiveDoc, /w:pBdr/);
+  assert.match(corporateDoc, /Arial/);
+  assert.match(corporateDoc, />JORDAN LEE</);
+  assert.match(corporateDoc, /0B2545/);
+  assert.match(analystDoc, /Arial/);
+  assert.match(analystDoc, /w:pBdr/);
+  assert.match(minimalDoc, /5B6B7C/);
+  assert.equal(minimalDoc.includes('w:pBdr'), false);
+
+  const executivePdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(draft, 'executive').arrayBuffer()));
+  const corporatePdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(draft, 'corporate').arrayBuffer()));
+  assert.match(executivePdf, /Times-Bold/);
+  assert.match(executivePdf, /0\.106 0\.227 0\.294/);
+  assert.match(executivePdf, /SUMMARY/);
+  assert.match(corporatePdf, /JORDAN LEE/);
+  assert.match(corporatePdf, /4\.1s to 1\.6s/);
+});
+
+test('geometric templates keep a photo area and flat shapes', async () => {
+  const classic = resumePreviewHtml(draft, 'classic');
+  const portrait = resumePreviewHtml(draft, 'portrait');
+  const medallion = resumePreviewHtml(draft, 'medallion');
+  const rail = resumePreviewHtml(draft, 'rail');
+  const band = resumePreviewHtml(draft, 'band');
+  const blocks = resumePreviewHtml(draft, 'blocks');
+  const facet = resumePreviewHtml(draft, 'facet');
+  assert.equal(classic.includes('sheet-photo'), false);
+  assert.match(portrait, /sheet-portrait/);
+  assert.match(portrait, /sheet-photo"/);
+  assert.match(portrait, /Photo area/);
+  assert.match(portrait, />Photo</);
+  const uploaded = resumePreviewHtml(draft, 'portrait', 'data:image/jpeg;base64,abc');
+  assert.match(uploaded, /sheet-photo has-image/);
+  assert.match(uploaded, /src="data:image\/jpeg;base64,abc"/);
+  assert.equal(resumePreviewHtml(draft, 'classic', 'data:image/jpeg;base64,abc').includes('<img'), false);
+  assert.match(portrait, /\$12M/);
+  assert.match(medallion, /sheet-photo is-circle/);
+  assert.match(medallion, /SUMMARY/);
+  assert.match(rail, /sheet-rail-bar/);
+  assert.match(rail, /sheet-photo/);
+  assert.match(band, /sheet-band/);
+  assert.equal(band.includes('sheet-photo'), false);
+  assert.match(blocks, /sheet-marks/);
+  assert.match(blocks, /sheet-blocks/);
+  assert.match(facet, /sheet-facet/);
+  assert.match(facet, /sheet-marks/);
+
+  const portraitDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'portrait').arrayBuffer()))['word/document.xml'];
+  const railDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'rail').arrayBuffer()))['word/document.xml'];
+  const bandDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'band').arrayBuffer()))['word/document.xml'];
+  const blocksDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'blocks').arrayBuffer()))['word/document.xml'];
+  assert.match(portraitDoc, /w:tbl/);
+  assert.match(portraitDoc, />Photo</);
+  assert.match(portraitDoc, /\$12M/);
+  assert.match(railDoc, /0B2545/);
+  assert.match(railDoc, />Photo</);
+  assert.match(railDoc, /Jordan Lee/);
+  assert.match(bandDoc, /0F6E68/);
+  assert.match(bandDoc, /FFFFFF/);
+  assert.equal(bandDoc.includes('>Photo<'), false);
+  assert.match(blocksDoc, /1F4E79/);
+  assert.match(blocksDoc, /FFFFFF/);
+
+  const portraitPdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(draft, 'portrait').arrayBuffer()));
+  const medallionPdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(draft, 'medallion').arrayBuffer()));
+  const bandPdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(draft, 'band').arrayBuffer()));
+  const railPdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(draft, 'rail').arrayBuffer()));
+  assert.match(portraitPdf, /\(Photo\)/);
+  assert.match(portraitPdf, / re f/);
+  assert.match(portraitPdf, /\$12M/);
+  assert.match(medallionPdf, /\(Photo\)/);
+  assert.match(medallionPdf, / c\n/);
+  assert.match(medallionPdf, /SUMMARY/);
+  assert.match(bandPdf, /0\.059 0\.431 0\.408/);
+  assert.match(bandPdf, /1\.000 1\.000 1\.000/);
+  assert.match(bandPdf, /Jordan Lee/);
+  assert.match(railPdf, /\(Photo\)/);
+  assert.match(railPdf, /0\.043 0\.145 0\.271/);
+  assert.match(railPdf, /\$12M/);
+});
+
+test('more photo templates keep a picture area', async () => {
+  const cameo = resumePreviewHtml(draft, 'cameo');
+  const mast = resumePreviewHtml(draft, 'mast');
+  const plaque = resumePreviewHtml(draft, 'plaque');
+  const ledger = resumePreviewHtml(draft, 'ledger');
+  assert.match(cameo, /sheet-cameo/);
+  assert.match(cameo, /sheet-photo is-circle/);
+  assert.match(mast, /sheet-mast/);
+  assert.match(mast, /sheet-photo"/);
+  assert.equal(mast.includes('is-circle'), false);
+  assert.match(plaque, /sheet-plaque/);
+  assert.match(plaque, /sheet-photo"/);
+  assert.match(ledger, /sheet-ledger/);
+  assert.match(ledger, /sheet-rail-bar/);
+  assert.match(ledger, /sheet-photo is-circle/);
+  for (const html of [cameo, mast, plaque, ledger]) assert.match(html, />Photo</);
+
+  const cameoDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'cameo').arrayBuffer()))['word/document.xml'];
+  const mastDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'mast').arrayBuffer()))['word/document.xml'];
+  const plaqueDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'plaque').arrayBuffer()))['word/document.xml'];
+  const ledgerDoc = unzipStore(new Uint8Array(await resumeToDocx(draft, 'ledger').arrayBuffer()))['word/document.xml'];
+  assert.match(cameoDoc, />Photo</);
+  assert.match(cameoDoc, /0F6E68/);
+  assert.match(mastDoc, />Photo</);
+  assert.match(mastDoc, /1B3A4B/);
+  assert.match(mastDoc, /FFFFFF/);
+  assert.match(plaqueDoc, />Photo</);
+  assert.match(plaqueDoc, /8A5A32/);
+  assert.match(plaqueDoc, /Georgia/);
+  assert.match(ledgerDoc, />Photo</);
+  assert.match(ledgerDoc, /1F4E3A/);
+
+  const cameoPdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(draft, 'cameo').arrayBuffer()));
+  const mastPdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(draft, 'mast').arrayBuffer()));
+  const plaquePdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(draft, 'plaque').arrayBuffer()));
+  const ledgerPdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(draft, 'ledger').arrayBuffer()));
+  assert.match(cameoPdf, /\(Photo\)/);
+  assert.match(cameoPdf, / c\n/);
+  assert.match(mastPdf, /\(Photo\)/);
+  assert.match(mastPdf, /0\.106 0\.227 0\.294/);
+  assert.match(mastPdf, /1\.000 1\.000 1\.000/);
+  assert.match(plaquePdf, /\(Photo\)/);
+  assert.match(plaquePdf, / re f/);
+  assert.match(plaquePdf, /0\.541 0\.353 0\.196/);
+  assert.match(ledgerPdf, /\(Photo\)/);
+  assert.match(ledgerPdf, / c\n/);
+  assert.match(ledgerPdf, /0\.122 0\.306 0\.227/);
+});
+
 test('a long raised resume stays inside the page and keeps its facts', async () => {
   const report = optimizeResume(SAMPLE_RESUME, SAMPLE_JD, { now: new Date('2026-12-01') });
   const docx = unzipStore(new Uint8Array(await resumeToDocx(report.text).arrayBuffer()))['word/document.xml'];
@@ -226,6 +387,21 @@ test('a long raised resume stays inside the page and keeps its facts', async () 
   const long = `${'word '.repeat(80)}\n`.repeat(40);
   const longPdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(`Ada Lovelace\n\n${long}`).arrayBuffer()));
   assert.ok((longPdf.match(/\/Type \/Page/g) || []).length >= 2);
+});
+
+test('paper size sets the saved page', async () => {
+  const letter = unzipStore(new Uint8Array(await resumeToDocx(SAMPLE_RESUME, 'classic', 'letter').arrayBuffer()))['word/document.xml'];
+  const a4 = unzipStore(new Uint8Array(await resumeToDocx(SAMPLE_RESUME, 'classic', 'a4').arrayBuffer()))['word/document.xml'];
+  const legal = unzipStore(new Uint8Array(await resumeToDocx(SAMPLE_RESUME, 'classic', 'legal').arrayBuffer()))['word/document.xml'];
+  assert.match(letter, /w:w="12240" w:h="15840"/);
+  assert.match(a4, /w:w="11906" w:h="16838"/);
+  assert.match(legal, /w:w="12240" w:h="20160"/);
+  const a4Pdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(SAMPLE_RESUME, 'classic', 'a4').arrayBuffer()));
+  const legalPdf = new TextDecoder('latin1').decode(new Uint8Array(await resumeToPdf(SAMPLE_RESUME, 'classic', 'legal').arrayBuffer()));
+  assert.match(a4Pdf, /MediaBox \[0 0 595\.28 841\.89\]/);
+  assert.match(legalPdf, /MediaBox \[0 0 612 1008\]/);
+  assert.match(a4, /w:pos="9746"/);
+  assert.match(letter, /w:pos="10080"/);
 });
 
 function unzipStore(buf) {

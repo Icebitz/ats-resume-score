@@ -1,15 +1,25 @@
 import { sectionKey } from './parse.js';
 import { BULLET_RE, escapeHtml, stripBullet, wordCount } from './text.js';
 
-const PAGE_W = 612;
-const PAGE_H = 792;
 const MARGIN = 54;
 
-/** Document themes for the saved resume. Single column, so the text stays readable. */
+/** Page sizes shared by the preview, print, and saved .docx and .pdf files. */
+export const PAPER_SIZES = [
+  { id: 'letter', label: 'US Letter', cssW: '8.5in', cssH: '11in', ptW: 612, ptH: 792, twW: 12240, twH: 15840 },
+  { id: 'a4', label: 'A4', cssW: '210mm', cssH: '297mm', ptW: 595.28, ptH: 841.89, twW: 11906, twH: 16838 },
+  { id: 'legal', label: 'US Legal', cssW: '8.5in', cssH: '14in', ptW: 612, ptH: 1008, twW: 12240, twH: 20160 },
+];
+
+export function paperById(id) {
+  return PAPER_SIZES.find((paper) => paper.id === id) || PAPER_SIZES[0];
+}
+
+/** Document themes for the saved resume. The wording stays in one column. */
 export const RESUME_THEMES = [
   {
     id: 'classic',
     label: 'Classic',
+    blurb: 'Left-aligned Calibri with title-case section labels.',
     docxFont: 'Calibri',
     pdfBody: 'F1',
     pdfBold: 'F2',
@@ -22,12 +32,14 @@ export const RESUME_THEMES = [
     headingCase: 'title',
     centerHeader: false,
     rule: '',
+    headingRule: '',
     bullet: '•',
     tight: false,
   },
   {
     id: 'editorial',
     label: 'Editorial',
+    blurb: 'Centered serif name, uppercase sections, a rule under the name.',
     docxFont: 'Georgia',
     pdfBody: 'F3',
     pdfBold: 'F4',
@@ -40,12 +52,14 @@ export const RESUME_THEMES = [
     headingCase: 'upper',
     centerHeader: true,
     rule: '17202B',
+    headingRule: '',
     bullet: '•',
     tight: false,
   },
   {
     id: 'slate',
     label: 'Slate',
+    blurb: 'Teal section labels and a teal rule under the name.',
     docxFont: 'Calibri',
     pdfBody: 'F1',
     pdfBold: 'F2',
@@ -58,12 +72,14 @@ export const RESUME_THEMES = [
     headingCase: 'title',
     centerHeader: false,
     rule: '0F6E68',
+    headingRule: '',
     bullet: '•',
     tight: false,
   },
   {
     id: 'compact',
     label: 'Compact',
+    blurb: 'Tighter Arial type for a one-page resume.',
     docxFont: 'Arial',
     pdfBody: 'F1',
     pdfBold: 'F2',
@@ -76,13 +92,364 @@ export const RESUME_THEMES = [
     headingCase: 'upper',
     centerHeader: false,
     rule: '',
+    headingRule: '',
     bullet: '•',
     tight: true,
+  },
+  {
+    id: 'executive',
+    label: 'Executive',
+    blurb: 'Large serif name and navy rules under every section.',
+    docxFont: 'Georgia',
+    pdfBody: 'F3',
+    pdfBold: 'F4',
+    nameSize: 20,
+    headingSize: 11,
+    bodySize: 11,
+    nameColor: '1B3A4B',
+    headingColor: '1B3A4B',
+    bodyColor: '17202B',
+    headingCase: 'upper',
+    centerHeader: false,
+    rule: '1B3A4B',
+    headingRule: '1B3A4B',
+    bullet: '•',
+    tight: false,
+  },
+  {
+    id: 'modern',
+    label: 'Modern',
+    blurb: 'Blue accent rail, blue section labels, a rule under the name.',
+    docxFont: 'Calibri',
+    pdfBody: 'F1',
+    pdfBold: 'F2',
+    nameSize: 20,
+    headingSize: 12,
+    bodySize: 11,
+    nameColor: '17202B',
+    headingColor: '1F4E79',
+    bodyColor: '17202B',
+    headingCase: 'title',
+    centerHeader: false,
+    rule: '1F4E79',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+  },
+  {
+    id: 'corporate',
+    label: 'Corporate',
+    blurb: 'Uppercase Arial name and navy rules under every section.',
+    docxFont: 'Arial',
+    pdfBody: 'F1',
+    pdfBold: 'F2',
+    nameSize: 16,
+    headingSize: 11,
+    bodySize: 11,
+    nameColor: '0B2545',
+    headingColor: '0B2545',
+    bodyColor: '17202B',
+    headingCase: 'upper',
+    nameCase: 'upper',
+    centerHeader: false,
+    rule: '0B2545',
+    headingRule: '0B2545',
+    bullet: '•',
+    tight: false,
+  },
+  {
+    id: 'traditional',
+    label: 'Traditional',
+    blurb: 'Centered serif header with a rule under every section.',
+    docxFont: 'Georgia',
+    pdfBody: 'F3',
+    pdfBold: 'F4',
+    nameSize: 18,
+    headingSize: 12,
+    bodySize: 11,
+    nameColor: '17202B',
+    headingColor: '17202B',
+    bodyColor: '17202B',
+    headingCase: 'title',
+    centerHeader: true,
+    rule: '17202B',
+    headingRule: '17202B',
+    bullet: '•',
+    tight: false,
+  },
+  {
+    id: 'minimal',
+    label: 'Minimal',
+    blurb: 'Quiet uppercase labels and open spacing.',
+    docxFont: 'Calibri',
+    pdfBody: 'F1',
+    pdfBold: 'F2',
+    nameSize: 16,
+    headingSize: 10,
+    bodySize: 11,
+    nameColor: '17202B',
+    headingColor: '5B6B7C',
+    bodyColor: '17202B',
+    headingCase: 'upper',
+    centerHeader: false,
+    rule: '',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+  },
+  {
+    id: 'analyst',
+    label: 'Analyst',
+    blurb: 'Dense Arial with a rule under every section.',
+    docxFont: 'Arial',
+    pdfBody: 'F1',
+    pdfBold: 'F2',
+    nameSize: 14,
+    headingSize: 11,
+    bodySize: 10,
+    nameColor: '17202B',
+    headingColor: '17202B',
+    bodyColor: '17202B',
+    headingCase: 'upper',
+    centerHeader: false,
+    rule: '',
+    headingRule: '17202B',
+    bullet: '•',
+    tight: true,
+  },
+  {
+    id: 'band',
+    label: 'Band',
+    blurb: 'Full-width color bar across the header, with a square before each section.',
+    docxFont: 'Calibri',
+    pdfBody: 'F1',
+    pdfBold: 'F2',
+    nameSize: 20,
+    headingSize: 12,
+    bodySize: 11,
+    nameColor: 'FFFFFF',
+    headingColor: '17202B',
+    bodyColor: '17202B',
+    headingCase: 'title',
+    centerHeader: false,
+    rule: '',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+    geometry: 'band',
+    accent: '0F6E68',
+    band: '0F6E68',
+  },
+  {
+    id: 'blocks',
+    label: 'Blocks',
+    blurb: 'Section titles in solid rectangles, with squares beside the name.',
+    docxFont: 'Calibri',
+    pdfBody: 'F1',
+    pdfBold: 'F2',
+    nameSize: 20,
+    headingSize: 11,
+    bodySize: 11,
+    nameColor: '17202B',
+    headingColor: 'FFFFFF',
+    bodyColor: '17202B',
+    headingCase: 'title',
+    centerHeader: false,
+    rule: '',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+    geometry: 'blocks',
+    accent: '1F4E79',
+  },
+  {
+    id: 'facet',
+    label: 'Facet',
+    blurb: 'Diamond marks and a color bar beside the header.',
+    docxFont: 'Georgia',
+    pdfBody: 'F3',
+    pdfBold: 'F4',
+    nameSize: 20,
+    headingSize: 12,
+    bodySize: 11,
+    nameColor: '17202B',
+    headingColor: '17202B',
+    bodyColor: '17202B',
+    headingCase: 'upper',
+    centerHeader: false,
+    rule: '',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+    geometry: 'facet',
+    accent: 'C4552A',
+  },
+  {
+    id: 'portrait',
+    label: 'Portrait',
+    blurb: 'Square photo frame beside the name, with a geometric corner.',
+    docxFont: 'Calibri',
+    pdfBody: 'F1',
+    pdfBold: 'F2',
+    nameSize: 18,
+    headingSize: 12,
+    bodySize: 11,
+    nameColor: '17202B',
+    headingColor: '1B3A4B',
+    bodyColor: '17202B',
+    headingCase: 'title',
+    centerHeader: false,
+    rule: '1B3A4B',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+    geometry: 'portrait',
+    photo: 'square',
+    accent: '1B3A4B',
+  },
+  {
+    id: 'medallion',
+    label: 'Medallion',
+    blurb: 'Circular photo centered above the name.',
+    docxFont: 'Georgia',
+    pdfBody: 'F3',
+    pdfBold: 'F4',
+    nameSize: 18,
+    headingSize: 11,
+    bodySize: 11,
+    nameColor: '17202B',
+    headingColor: '17202B',
+    bodyColor: '17202B',
+    headingCase: 'upper',
+    centerHeader: true,
+    rule: '0F6E68',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+    geometry: 'medallion',
+    photo: 'circle',
+    accent: '0F6E68',
+  },
+  {
+    id: 'rail',
+    label: 'Rail',
+    blurb: 'A color column down the page with a square photo at the top.',
+    docxFont: 'Arial',
+    pdfBody: 'F1',
+    pdfBold: 'F2',
+    nameSize: 18,
+    headingSize: 12,
+    bodySize: 11,
+    nameColor: '17202B',
+    headingColor: '0B2545',
+    bodyColor: '17202B',
+    headingCase: 'upper',
+    centerHeader: false,
+    rule: '',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+    geometry: 'rail',
+    photo: 'square',
+    accent: '0B2545',
+  },
+  {
+    id: 'cameo',
+    label: 'Cameo',
+    blurb: 'Circular photo beside the name, with teal section labels.',
+    docxFont: 'Calibri',
+    pdfBody: 'F1',
+    pdfBold: 'F2',
+    nameSize: 18,
+    headingSize: 12,
+    bodySize: 11,
+    nameColor: '0F6E68',
+    headingColor: '0F6E68',
+    bodyColor: '17202B',
+    headingCase: 'title',
+    centerHeader: false,
+    rule: '',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+    geometry: 'cameo',
+    photo: 'circle',
+    accent: '0F6E68',
+  },
+  {
+    id: 'mast',
+    label: 'Mast',
+    blurb: 'Square photo set into a full-width color header.',
+    docxFont: 'Calibri',
+    pdfBody: 'F1',
+    pdfBold: 'F2',
+    nameSize: 20,
+    headingSize: 12,
+    bodySize: 11,
+    nameColor: 'FFFFFF',
+    headingColor: '1B3A4B',
+    bodyColor: '17202B',
+    headingCase: 'title',
+    centerHeader: false,
+    rule: '',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+    geometry: 'mast',
+    photo: 'square',
+    accent: '1B3A4B',
+    band: '1B3A4B',
+  },
+  {
+    id: 'plaque',
+    label: 'Plaque',
+    blurb: 'Square photo centered above a serif name.',
+    docxFont: 'Georgia',
+    pdfBody: 'F3',
+    pdfBold: 'F4',
+    nameSize: 18,
+    headingSize: 11,
+    bodySize: 11,
+    nameColor: '17202B',
+    headingColor: '8A5A32',
+    bodyColor: '17202B',
+    headingCase: 'upper',
+    centerHeader: true,
+    rule: '8A5A32',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+    geometry: 'plaque',
+    photo: 'square',
+    accent: '8A5A32',
+  },
+  {
+    id: 'ledger',
+    label: 'Ledger',
+    blurb: 'A green column with a circular photo at the top.',
+    docxFont: 'Arial',
+    pdfBody: 'F1',
+    pdfBold: 'F2',
+    nameSize: 18,
+    headingSize: 12,
+    bodySize: 11,
+    nameColor: '1F4E3A',
+    headingColor: '1F4E3A',
+    bodyColor: '17202B',
+    headingCase: 'upper',
+    centerHeader: false,
+    rule: '',
+    headingRule: '',
+    bullet: '•',
+    tight: false,
+    geometry: 'ledger',
+    photo: 'circle',
+    accent: '1F4E3A',
   },
 ];
 
 export function resumeThemes() {
-  return RESUME_THEMES.map(({ id, label }) => ({ id, label }));
+  return RESUME_THEMES.map(({ id, label, blurb, photo }) => ({ id, label, blurb, photo: photo || '' }));
 }
 
 function themeById(id) {
@@ -167,8 +534,8 @@ export function resumeFilename(text, ext) {
   return `${slug}-resume.${ext}`;
 }
 
-export function resumeToDocx(text, themeId = 'classic') {
-  const xml = documentXml(resumeBlocks(text), themeById(themeId));
+export function resumeToDocx(text, themeId = 'classic', paperId = 'letter') {
+  const xml = documentXml(resumeBlocks(text), themeById(themeId), paperById(paperId));
   const files = [
     { name: '[Content_Types].xml', data: encode(CONTENT_TYPES) },
     { name: '_rels/.rels', data: encode(RELS) },
@@ -179,8 +546,8 @@ export function resumeToDocx(text, themeId = 'classic') {
   });
 }
 
-export function resumeToPdf(text, themeId = 'classic') {
-  return new Blob([pdfBytes(resumeBlocks(text), themeById(themeId))], { type: 'application/pdf' });
+export function resumeToPdf(text, themeId = 'classic', paperId = 'letter') {
+  return new Blob([pdfBytes(resumeBlocks(text), themeById(themeId), paperById(paperId))], { type: 'application/pdf' });
 }
 
 export function downloadBlob(blob, filename) {
@@ -206,30 +573,55 @@ const RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>`;
 
-function documentXml(blocks, theme) {
+function documentXml(blocks, theme, paper = paperById('letter')) {
+  const contentTwips = paper.twW - 2160;
   let inHeader = true;
   const paras = blocks.map((block) => {
+    const onBand = Boolean(theme.band) && inHeader && block.kind !== 'heading' && block.kind !== 'gap';
+    const onChip = theme.geometry === 'blocks' && block.kind === 'heading';
     if (block.kind === 'heading') inHeader = false;
-    if (block.kind === 'entry') return entryXml(theme, block);
+    if (block.kind === 'entry') return entryXml(theme, block, contentTwips);
     if (block.kind === 'gap') return '<w:p/>';
     const pt = block.kind === 'name' ? theme.nameSize : block.kind === 'heading' ? theme.headingSize : theme.bodySize;
     const before = block.kind === 'heading' ? (theme.tight ? 120 : 200) : 0;
     const after = block.kind === 'name' ? (theme.tight ? 40 : 80) : block.kind === 'heading' ? 60 : (theme.tight ? 20 : 40);
     const bold = block.kind === 'name' || block.kind === 'heading' ? '<w:b/>' : '';
-    const color = block.kind === 'heading' ? theme.headingColor : block.kind === 'name' ? theme.nameColor : theme.bodyColor;
+    let color = block.kind === 'heading' ? theme.headingColor : block.kind === 'name' ? theme.nameColor : theme.bodyColor;
+    if (onBand || onChip) color = 'FFFFFF';
     const center = theme.centerHeader && inHeader;
     const jc = center ? '<w:jc w:val="center"/>' : '';
     const ind = block.kind === 'bullet' ? '<w:ind w:left="360" w:hanging="180"/>' : '';
     const border = block.kind === 'name' && theme.rule
       ? `<w:pBdr><w:bottom w:val="single" w:sz="12" w:space="4" w:color="${theme.rule}"/></w:pBdr>`
-      : '';
+      : block.kind === 'heading' && theme.headingRule
+        ? `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="${theme.headingRule}"/></w:pBdr>`
+        : theme.geometry === 'facet' && block.kind === 'name'
+          ? `<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="${theme.accent}"/></w:pBdr>`
+          : '';
+    const shd = onBand
+      ? `<w:shd w:val="clear" w:color="auto" w:fill="${theme.band}"/>`
+      : onChip
+        ? `<w:shd w:val="clear" w:color="auto" w:fill="${theme.accent}"/>`
+        : '';
     const body = markedText(theme, block);
-    return `<w:p><w:pPr><w:spacing w:before="${before}" w:after="${after}"/>${jc}${ind}${border}</w:pPr><w:r><w:rPr>${bold}<w:color w:val="${color}"/><w:sz w:val="${pt * 2}"/><w:szCs w:val="${pt * 2}"/><w:rFonts w:ascii="${theme.docxFont}" w:hAnsi="${theme.docxFont}" w:cs="${theme.docxFont}"/></w:rPr><w:t xml:space="preserve">${xmlEscape(body)}</w:t></w:r></w:p>`;
+    return `<w:p><w:pPr><w:spacing w:before="${before}" w:after="${after}"/>${jc}${ind}${border}${shd}</w:pPr><w:r><w:rPr>${bold}<w:color w:val="${color}"/><w:sz w:val="${pt * 2}"/><w:szCs w:val="${pt * 2}"/><w:rFonts w:ascii="${theme.docxFont}" w:hAnsi="${theme.docxFont}" w:cs="${theme.docxFont}"/></w:rPr><w:t xml:space="preserve">${xmlEscape(body)}</w:t></w:r></w:p>`;
   }).join('');
+  const sidebar = theme.geometry === 'rail' || theme.geometry === 'ledger';
+  const inner = sidebar ? railTable(theme, paras, contentTwips) : `${photoXml(theme)}${paras}`;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:body>${paras}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="0" w:footer="0"/></w:sectPr></w:body>
+  <w:body>${inner}<w:sectPr><w:pgSz w:w="${paper.twW}" w:h="${paper.twH}"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080" w:header="0" w:footer="0"/></w:sectPr></w:body>
 </w:document>`;
+}
+
+function photoXml(theme, border = theme.accent || '17202B') {
+  if (!theme.photo) return '';
+  return `<w:tbl><w:tblPr><w:tblW w:w="1400" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="12" w:space="0" w:color="${border}"/><w:left w:val="single" w:sz="12" w:space="0" w:color="${border}"/><w:bottom w:val="single" w:sz="12" w:space="0" w:color="${border}"/><w:right w:val="single" w:sz="12" w:space="0" w:color="${border}"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="1400"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="1400" w:hRule="atLeast"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="1400" w:type="dxa"/><w:vAlign w:val="center"/><w:shd w:val="clear" w:color="auto" w:fill="F4F7F8"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${runXml(theme, 'Photo', { color: '5B6B7C', size: 10 })}</w:p></w:tc></w:tr></w:tbl>`;
+}
+
+function railTable(theme, paras, contentTwips) {
+  const main = Math.max(1440, contentTwips - 1800);
+  return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="1800"/><w:gridCol w:w="${main}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="1800" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${theme.accent}"/><w:vAlign w:val="top"/></w:tcPr>${photoXml(theme, 'FFFFFF')}<w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="${main}" w:type="dxa"/></w:tcPr>${paras}</w:tc></w:tr></w:tbl>`;
 }
 
 function xmlEscape(s) {
@@ -240,13 +632,13 @@ function runXml(theme, text, { bold = false, color, size }) {
   return `<w:r><w:rPr>${bold ? '<w:b/>' : ''}<w:color w:val="${color}"/><w:sz w:val="${size * 2}"/><w:szCs w:val="${size * 2}"/><w:rFonts w:ascii="${theme.docxFont}" w:hAnsi="${theme.docxFont}" w:cs="${theme.docxFont}"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r>`;
 }
 
-function entryXml(theme, block) {
+function entryXml(theme, block, contentTwips) {
   const size = theme.bodySize;
   const before = theme.tight ? 80 : 140;
   const date = block.when
     ? `<w:r><w:tab/></w:r>${runXml(theme, block.when, { color: '5B6B7C', size })}`
     : '';
-  const head = `<w:p><w:pPr><w:spacing w:before="${before}" w:after="0"/><w:tabs><w:tab w:val="right" w:pos="10800"/></w:tabs></w:pPr>${runXml(theme, block.title, { bold: true, color: theme.bodyColor, size })}${date}</w:p>`;
+  const head = `<w:p><w:pPr><w:spacing w:before="${before}" w:after="0"/><w:tabs><w:tab w:val="right" w:pos="${contentTwips}"/></w:tabs></w:pPr>${runXml(theme, block.title, { bold: true, color: theme.bodyColor, size })}${date}</w:p>`;
   const detail = [block.org, block.where].filter(Boolean).join(' · ');
   const after = theme.tight ? 20 : 40;
   const sub = detail
@@ -258,8 +650,8 @@ function entryXml(theme, block) {
   return head + sub + note;
 }
 
-function pdfBytes(blocks, theme) {
-  const pages = layoutPages(blocks, theme);
+function pdfBytes(blocks, theme, paper = paperById('letter')) {
+  const pages = layoutPages(blocks, theme, paper);
   const objects = [];
   const pageIds = [];
   objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
@@ -271,7 +663,7 @@ function pdfBytes(blocks, theme) {
     const contentId = next++;
     const pageId = next++;
     objects[contentId] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
-    objects[pageId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Contents ${contentId} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> >>`;
+    objects[pageId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfNum(paper.ptW)} ${pdfNum(paper.ptH)}] /Contents ${contentId} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> >>`;
     pageIds.push(pageId);
   }
   objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
@@ -303,7 +695,19 @@ function pdfBytes(blocks, theme) {
   return out;
 }
 
-export function resumePreviewHtml(text, themeId = 'classic') {
+function photoSrc(url) {
+  const value = String(url || '').trim();
+  return /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(value) ? escapeHtml(value) : '';
+}
+
+function photoHtml(theme, photoUrl) {
+  const src = photoSrc(photoUrl);
+  const shape = theme.photo === 'circle' ? ' is-circle' : '';
+  const image = src ? `<img src="${src}" alt="">` : '<span>Photo</span>';
+  return `<div class="sheet-photo${shape}${src ? ' has-image' : ''}" role="img" aria-label="Photo area">${image}</div>`;
+}
+
+export function resumePreviewHtml(text, themeId = 'classic', photoUrl = '') {
   const theme = themeById(themeId);
   const blocks = resumeBlocks(text);
   let header = '';
@@ -321,8 +725,22 @@ export function resumePreviewHtml(text, themeId = 'classic') {
     if (inHeader) header += chunk;
     else body += chunk;
   }
-  const head = header ? `<div class="sheet-header">${header}</div>` : '';
-  return `<div class="sheet sheet-${theme.id}">${head}${body}</div>`;
+  const marks = theme.geometry === 'facet' || theme.geometry === 'blocks'
+    ? '<div class="sheet-marks" aria-hidden="true"><i></i><i></i><i></i></div>'
+    : '';
+  const rail = theme.geometry === 'rail' || theme.geometry === 'ledger' ? '<div class="sheet-rail-bar" aria-hidden="true"></div>' : '';
+  const photo = theme.photo ? photoHtml(theme, photoUrl) : '';
+  const head = marks || header ? `<div class="sheet-header">${marks}${header}</div>` : '';
+  const main = body ? `<div class="sheet-main">${body}</div>` : '';
+  const flags = [
+    theme.centerHeader ? 'is-centered' : '',
+    theme.tight ? 'is-tight' : '',
+    theme.rule ? 'has-name-rule' : '',
+    theme.headingRule ? 'has-heading-rule' : '',
+    theme.headingCase === 'upper' ? 'is-upper' : '',
+    theme.photo ? 'has-photo' : '',
+  ].filter(Boolean).join(' ');
+  return `<div class="sheet sheet-${theme.id}${flags ? ` ${flags}` : ''}">${rail}${photo}${head}${main}</div>`;
 }
 
 const ROLE_RE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+(?:19|20)\d{2}\b|\b(?:19|20)\d{2}\b.{0,24}\b(?:present|current|now|(?:19|20)\d{2})\b/i;
@@ -471,6 +889,7 @@ function cleanBullet(raw) {
 
 function displayText(theme, block) {
   if (block.kind === 'heading' && theme.headingCase === 'upper') return block.text.toUpperCase();
+  if (block.kind === 'name' && theme.nameCase === 'upper') return block.text.toUpperCase();
   return block.text;
 }
 
@@ -479,22 +898,132 @@ function markedText(theme, block) {
   return block.kind === 'bullet' ? `${block.mark || theme.bullet} ${text}` : text;
 }
 
-function layoutPages(blocks, theme) {
+function pdfNum(n) {
+  return (Math.round(n * 100) / 100).toString();
+}
+
+function pdfRect(ops, x, y, w, h, fill) {
+  ops.push(`${pdfColor(fill)} rg ${pdfNum(x)} ${pdfNum(y)} ${pdfNum(w)} ${pdfNum(h)} re f`);
+}
+
+function pdfDiamond(ops, x, y, r, fill) {
+  ops.push(`${pdfColor(fill)} rg ${pdfNum(x)} ${pdfNum(y + r)} m ${pdfNum(x + r)} ${pdfNum(y)} l ${pdfNum(x)} ${pdfNum(y - r)} l ${pdfNum(x - r)} ${pdfNum(y)} l h f`);
+}
+
+function pdfCircle(ops, cx, cy, r, fill, stroke) {
+  const k = 0.5523;
+  const p = (x, y) => `${pdfNum(x)} ${pdfNum(y)}`;
+  ops.push(`${pdfColor(fill)} rg ${pdfColor(stroke)} RG 3 w`);
+  ops.push(`${p(cx, cy + r)} m`);
+  ops.push(`${p(cx + k * r, cy + r)} ${p(cx + r, cy + k * r)} ${p(cx + r, cy)} c`);
+  ops.push(`${p(cx + r, cy - k * r)} ${p(cx + k * r, cy - r)} ${p(cx, cy - r)} c`);
+  ops.push(`${p(cx - k * r, cy - r)} ${p(cx - r, cy - k * r)} ${p(cx - r, cy)} c`);
+  ops.push(`${p(cx - r, cy + k * r)} ${p(cx - k * r, cy + r)} ${p(cx, cy + r)} c`);
+  ops.push('b');
+}
+
+function layoutPages(blocks, theme, paper = paperById('letter')) {
+  const PAGE_W = paper.ptW;
+  const PAGE_H = paper.ptH;
   const pages = [];
   let ops = [];
   let y = PAGE_H - MARGIN;
   let inHeader = true;
-  const width = PAGE_W - MARGIN * 2;
-  const flush = () => { if (ops.length) pages.push(ops.join('\n')); ops = []; y = PAGE_H - MARGIN; };
+  let pageIndex = 0;
+  let chromeReady = false;
+  const rail = theme.geometry === 'rail';
+  const sidebar = rail || theme.geometry === 'ledger';
+  const contentLeft = sidebar ? 108 : MARGIN;
+  const width = PAGE_W - MARGIN - contentLeft;
+  const photoSize = 72;
+  const flush = () => {
+    if (ops.length) {
+      pages.push(ops.join('\n'));
+      pageIndex += 1;
+    }
+    ops = [];
+    y = PAGE_H - MARGIN;
+    chromeReady = false;
+  };
   const drawAt = (font, size, x, yPos, text, color) => {
-    ops.push(`BT ${pdfColor(color)} rg /${font} ${size} Tf 1 0 0 1 ${x} ${yPos} Tm (${pdfEscape(text)}) Tj ET`);
+    ops.push(`BT ${pdfColor(color)} rg /${font} ${size} Tf 1 0 0 1 ${Math.round(x)} ${Math.round(yPos)} Tm (${pdfEscape(text)}) Tj ET`);
+  };
+  const photoLabel = (x, yPos, size) => {
+    const label = 'Photo';
+    drawAt(theme.pdfBody, 8, x + (size - textWidth(label, 8)) / 2, yPos + size / 2 - 3, label, '5B6B7C');
+  };
+  const startPage = () => {
+    if (chromeReady) return;
+    chromeReady = true;
+    if (!sidebar) return;
+    pdfRect(ops, 0, 0, 92, PAGE_H, theme.accent);
+    if (pageIndex !== 0) return;
+    if (theme.geometry === 'ledger') {
+      const r = 26;
+      const cx = 46;
+      const cy = PAGE_H - 36 - r;
+      pdfCircle(ops, cx, cy, r, 'F4F7F8', 'FFFFFF');
+      photoLabel(cx - r, cy - r, r * 2);
+      return;
+    }
+    const x = 20;
+    const y0 = PAGE_H - 36 - 52;
+    pdfRect(ops, x, y0, 52, 52, 'F4F7F8');
+    ops.push(`${pdfColor('FFFFFF')} RG 1.5 w ${x} ${y0} 52 52 re S`);
+    photoLabel(x, y0, 52);
   };
   const line = (font, size, x, text, color) => {
     const lead = Math.ceil(size * 1.35);
     if (y - lead < MARGIN) flush();
+    startPage();
     y -= lead;
     drawAt(font, size, x, y, text, color);
   };
+  if (theme.geometry === 'medallion') {
+    const r = 36;
+    const cx = PAGE_W / 2;
+    const cy = PAGE_H - 46 - r;
+    pdfCircle(ops, cx, cy, r, 'F4F7F8', theme.accent);
+    photoLabel(cx - r, cy - r, r * 2);
+    y = cy - r - 18;
+  }
+  if (theme.geometry === 'cameo') {
+    const r = 32;
+    const cx = MARGIN + r;
+    const cy = PAGE_H - MARGIN - r;
+    pdfCircle(ops, cx, cy, r, 'F4F7F8', theme.accent);
+    photoLabel(cx - r, cy - r, r * 2);
+  }
+  if (theme.geometry === 'plaque') {
+    const size = 72;
+    const x = (PAGE_W - size) / 2;
+    const y0 = PAGE_H - MARGIN - size;
+    pdfRect(ops, x, y0, size, size, 'F4F7F8');
+    ops.push(`${pdfColor(theme.accent)} RG 3 w ${x} ${y0} ${size} ${size} re S`);
+    photoLabel(x, y0, size);
+    y = y0 - 16;
+  }
+  if (theme.geometry === 'portrait') {
+    const x = MARGIN;
+    const y0 = PAGE_H - MARGIN - photoSize;
+    pdfRect(ops, x, y0, photoSize, photoSize, 'F4F7F8');
+    ops.push(`${pdfColor(theme.accent)} RG 1.5 w ${x} ${y0} ${photoSize} ${photoSize} re S`);
+    pdfRect(ops, x + photoSize - 8, y0 + photoSize - 8, 14, 14, theme.accent);
+    photoLabel(x, y0, photoSize);
+  }
+  const bandBottom = PAGE_H - 140;
+  if (theme.band) {
+    pdfRect(ops, 0, bandBottom, PAGE_W, 140, theme.band);
+    y = PAGE_H - 36;
+  }
+  if (theme.geometry === 'mast') {
+    const size = 64;
+    const x = 36;
+    const y0 = PAGE_H - 36 - size;
+    pdfRect(ops, x, y0, size, size, 'F4F7F8');
+    ops.push(`${pdfColor('FFFFFF')} RG 1.5 w ${x} ${y0} ${size} ${size} re S`);
+    photoLabel(x, y0, size);
+  }
   const drawEntry = (block) => {
     const size = theme.bodySize;
     const lead = Math.ceil(size * 1.35);
@@ -503,24 +1032,38 @@ function layoutPages(blocks, theme) {
     const titleMax = block.when ? Math.max(120, width - dateWidth - 16) : width;
     wrap(block.title, size, titleMax).forEach((row, i) => {
       if (y - lead < MARGIN) flush();
+      startPage();
       y -= lead;
-      drawAt(theme.pdfBold, size, MARGIN, y, row, theme.bodyColor);
+      drawAt(theme.pdfBold, size, contentLeft, y, row, theme.bodyColor);
       if (i === 0 && block.when) drawAt(theme.pdfBody, size, Math.round(PAGE_W - MARGIN - dateWidth), y, block.when, '5B6B7C');
     });
     const detail = [block.org, block.where].filter(Boolean).join(' · ');
     for (const row of detail ? wrap(detail, size, width) : []) {
       if (y - lead < MARGIN) flush();
+      startPage();
       y -= lead;
-      drawAt(theme.pdfBody, size, MARGIN, y, row, '334155');
+      drawAt(theme.pdfBody, size, contentLeft, y, row, '334155');
     }
     for (const row of block.note ? wrap(block.note, size, width) : []) {
       if (y - lead < MARGIN) flush();
+      startPage();
       y -= lead;
-      drawAt(theme.pdfBody, size, MARGIN, y, row, '334155');
+      drawAt(theme.pdfBody, size, contentLeft, y, row, '334155');
     }
   };
   for (const block of blocks) {
+    const wasHeader = inHeader;
     if (block.kind === 'heading') inHeader = false;
+    if (block.kind === 'heading' && wasHeader && pageIndex === 0 && (theme.geometry === 'portrait' || theme.geometry === 'cameo')) {
+      const drop = theme.geometry === 'cameo' ? 64 : photoSize;
+      const floor = PAGE_H - MARGIN - drop - 16;
+      if (y > floor) y = floor;
+    }
+    if (block.kind === 'heading' && wasHeader && pageIndex === 0 && theme.band) {
+      const floor = bandBottom - 14;
+      if (y > floor) y = floor;
+    }
+    startPage();
     if (block.kind === 'gap') { y -= theme.tight ? 4 : 8; continue; }
     if (block.kind === 'entry') {
       drawEntry(block);
@@ -528,20 +1071,59 @@ function layoutPages(blocks, theme) {
     }
     const size = block.kind === 'name' ? theme.nameSize : block.kind === 'heading' ? theme.headingSize : theme.bodySize;
     const font = block.kind === 'name' || block.kind === 'heading' ? theme.pdfBold : theme.pdfBody;
-    const color = block.kind === 'heading' ? theme.headingColor : block.kind === 'name' ? theme.nameColor : theme.bodyColor;
+    let color = block.kind === 'heading' ? theme.headingColor : block.kind === 'name' ? theme.nameColor : theme.bodyColor;
+    if (theme.band && wasHeader && block.kind !== 'heading') {
+      const lead = Math.ceil(size * 1.35);
+      if (y - lead > bandBottom + 6) color = 'FFFFFF';
+    }
     const hang = block.kind === 'bullet' ? 14 : 0;
-    const center = theme.centerHeader && inHeader;
-    const wrapped = wrap(markedText(theme, block), size, width - hang);
+    const beside = wasHeader && block.kind !== 'heading' && pageIndex === 0 && (theme.geometry === 'portrait' || theme.geometry === 'cameo' || theme.geometry === 'mast');
+    const photoPad = theme.geometry === 'cameo' ? 76 : theme.geometry === 'mast' ? 58 : photoSize + 12;
+    const left = contentLeft + (beside ? photoPad : 0);
+    const lineWidth = width - (beside ? photoPad : 0);
+    const center = theme.centerHeader && wasHeader && !beside;
+    if ((theme.geometry === 'blocks' || theme.geometry === 'facet') && block.kind === 'name') {
+      for (let i = 0; i < 3; i++) {
+        if (theme.geometry === 'facet') pdfDiamond(ops, left + 6 + i * 14, y - 8, 4, theme.accent);
+        else pdfRect(ops, left + i * 14, y - 14, 8, 8, theme.accent);
+      }
+      y -= 18;
+    }
+    if (theme.geometry === 'blocks' && block.kind === 'heading') {
+      const label = markedText(theme, block);
+      const chipW = Math.min(lineWidth, textWidth(label, size) + 12);
+      const chipH = size + 8;
+      if (y - chipH < MARGIN) flush();
+      startPage();
+      y -= chipH;
+      pdfRect(ops, left, y - 2, chipW, chipH, theme.accent);
+      drawAt(font, size, left + 6, y + 2, label, 'FFFFFF');
+      continue;
+    }
+    if (theme.geometry === 'facet' && block.kind === 'heading') {
+      const lead = Math.ceil(size * 1.35);
+      if (y - lead < MARGIN) flush();
+      startPage();
+      pdfDiamond(ops, left + 4, y - lead / 2, 4, theme.accent);
+    }
+    const wrapped = wrap(markedText(theme, block), size, Math.max(80, lineWidth - hang - (theme.geometry === 'facet' && block.kind === 'heading' ? 14 : 0)));
     if (block.kind === 'heading') y -= theme.tight ? 3 : 6;
     wrapped.forEach((row, i) => {
       const rowWidth = textWidth(row, size);
-      const x = center ? Math.max(MARGIN, (PAGE_W - rowWidth) / 2) : MARGIN + (i > 0 ? hang : 0);
+      const indent = theme.geometry === 'facet' && block.kind === 'heading' ? 14 : 0;
+      const x = center ? Math.max(left, (PAGE_W - rowWidth) / 2) : left + indent + (i > 0 ? hang : 0);
       line(font, size, Math.round(x), row, color);
     });
     if (block.kind === 'name' && theme.rule) {
       const ruleY = Math.round(y - 4);
-      ops.push(`${pdfColor(theme.rule)} RG 1 w ${MARGIN} ${ruleY} m ${PAGE_W - MARGIN} ${ruleY} l S 0 0 0 RG`);
+      const ruleLeft = beside ? left : contentLeft;
+      ops.push(`${pdfColor(theme.rule)} RG 1 w ${ruleLeft} ${ruleY} m ${PAGE_W - MARGIN} ${ruleY} l S 0 0 0 RG`);
       y -= 8;
+    }
+    if (block.kind === 'heading' && theme.headingRule) {
+      const ruleY = Math.round(y - 3);
+      ops.push(`${pdfColor(theme.headingRule)} RG 0.75 w ${contentLeft} ${ruleY} m ${PAGE_W - MARGIN} ${ruleY} l S 0 0 0 RG`);
+      y -= 6;
     }
   }
   flush();
