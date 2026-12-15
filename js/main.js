@@ -3,8 +3,9 @@ import { layoutPdfText } from './parse.js';
 import { DOWNLOAD_MODELS, FALLBACK_MODELS, fetchFreeModels, keepsFacts, localRevise, modelKind, modelState, reviseWithDownload, reviseWithModel, reviseWithRemote } from './ai-edit.js';
 import { detectAi } from './ai-detect.js';
 import { optimizeResume } from './optimize.js';
-import { downloadBlob, resumeFilename, resumePreviewHtml, resumeThemes, resumeToDocx, resumeToPdf } from './export.js';
+import { downloadBlob, paperById, resumeFilename, resumePreviewHtml, resumeThemes, resumeToDocx, resumeToPdf } from './export.js';
 import { BULLET_ISSUES } from './recommend.js';
+import { SAMPLE_RESUME } from './sample.js';
 import { escapeHtml as esc, wordCount } from './text.js';
 
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
@@ -14,7 +15,7 @@ const STORE_KEY = 'resume-score:v1';
 
 const $ = (sel) => document.querySelector(sel);
 const els = {
-  resume: $('#resume'), jd: $('#jd'), run: $('#run'), clear: $('#clear'), file: $('#resume-file'),
+  resume: $('#resume'), jd: $('#jd'), run: $('#score-report'), clear: $('#clear-report'), file: $('#resume-file'),
   resumeField: $('#resume-field'), fileStatus: $('#file-status'), readProgress: $('#read-progress'), readFill: $('#read-progress-fill'),
   readBar: $('#read-progress-bar'), readLabel: $('#read-progress-label'), readPct: $('#read-progress-pct'),
   error: $('#error'), results: $('#results'), resumeCount: $('#resume-count'), jdCount: $('#jd-count'),
@@ -307,12 +308,33 @@ function selectRaiseTab(tab, focus = false) {
     document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
   });
   if (focus) tab.focus();
+  else if (tab.id === 'raise-tab-edit') $('#opt-preview')?.focus();
 }
 raiseTabs.forEach((t, idx) => {
   t.addEventListener('click', () => selectRaiseTab(t));
   t.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowRight') selectRaiseTab(raiseTabs[(idx + 1) % raiseTabs.length], true);
     if (e.key === 'ArrowLeft') selectRaiseTab(raiseTabs[(idx - 1 + raiseTabs.length) % raiseTabs.length], true);
+  });
+});
+
+const aiTabs = [...document.querySelectorAll('#ai-tabs [role="tab"]')];
+
+function selectAiTab(tab, focus = false) {
+  aiTabs.forEach((t) => {
+    const on = t === tab;
+    t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+  });
+  if (focus) tab.focus();
+  else if (tab.id === 'ai-tab-prompt') $('#ai-prompt')?.focus();
+}
+aiTabs.forEach((t, idx) => {
+  t.addEventListener('click', () => selectAiTab(t));
+  t.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') selectAiTab(aiTabs[(idx + 1) % aiTabs.length], true);
+    if (e.key === 'ArrowLeft') selectAiTab(aiTabs[(idx - 1 + aiTabs.length) % aiTabs.length], true);
   });
 });
 
@@ -324,7 +346,8 @@ function selectStep(tab, focus = false) {
     document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
   });
   if (focus) tab.focus();
-  if (tab.id === 'step-tab-raise') openRaise();
+  if (tab.id === 'step-tab-raise' || tab.id === 'step-tab-ai') openRaise();
+  else if (tab.id === 'step-tab-template') paintTemplate();
   else if (tab.id === 'step-tab-score' && !applyingScore) {
     adoptEditedDraft();
     const { resume, jd } = inputsText();
@@ -357,10 +380,19 @@ function writeField(area, value) {
   area.value = value;
   typedValue.set(area, value);
   if (area === els.resume) resumeEditedAt = Date.now();
+  if (area === els.resume || area === els.jd) paintCounts();
 }
 
 function rememberField(area) {
-  if (area) typedValue.set(area, area.value);
+  if (!area) return;
+  // Hiding the resume textarea for the preview can clear its value. Keep the stored text.
+  if ((area.hidden || area.hasAttribute('hidden')) && typedValue.has(area)) return;
+  typedValue.set(area, area.value);
+}
+
+function paintCounts() {
+  if (els.resumeCount) els.resumeCount.textContent = `${wordCount(readField(els.resume))} words`;
+  if (els.jdCount) els.jdCount.textContent = `${wordCount(readField(els.jd))} words`;
 }
 
 function readField(area) {
@@ -404,6 +436,8 @@ function showRaiseEmpty() {
   $('#raise-settings').hidden = true;
   $('#raise-output-empty').hidden = false;
   $('#raise-output').hidden = true;
+  paintAiPreview();
+  paintTemplate();
 }
 
 function offerGroups(offers) {
@@ -427,6 +461,9 @@ function offerGroups(offers) {
 
 function paintTailor(aiBefore) {
   if (aiBefore) tailor.aiBefore = aiBefore;
+  const previous = readField($('#opt-preview')).replace(/\r\n?/g, '\n');
+  const previousSuggestion = String(tailor.report?.text || '').replace(/\r\n?/g, '\n');
+  const keepManual = Boolean(previous.trim()) && Boolean(previousSuggestion) && previous !== previousSuggestion;
   const options = { includeSkills: [...tailor.include] };
   if (tailor.accept) options.accept = [...tailor.accept];
   const report = optimizeResume(tailor.resume, tailor.jd, options);
@@ -467,16 +504,19 @@ function paintTailor(aiBefore) {
   $('#raise-edits').innerHTML = `
     <div class="subsection">
       <h3>Ways to raise the score</h3>
-      <p class="hint">Check an add, update, or remove. The draft rebuilds from your resume with only the checked options. Employers, dates, degrees, and numbers stay as written.</p>
+      <p class="hint">Check an add, update, or remove. The suggestion rebuilds from your resume. Manual edits stay in Edit until you use the suggestion. Employers, dates, degrees, and numbers stay as written.</p>
       ${offerGroups(report.offers || [])}
     </div>`;
-  $('#opt-after').textContent = String(report.after.total);
-  $('#opt-gain').textContent = gainText + checked;
-  $('#opt-ai').textContent = aiNote;
-  $('#opt-ai').hidden = !aiNote;
-  writeField($('#opt-preview'), report.text);
-  draftEditedAt = 0;
-  $('#opt-status').textContent = '';
+  if (!keepManual) {
+    writeField($('#opt-preview'), report.text);
+    draftEditedAt = 0;
+  }
+  const showing = readField($('#opt-preview')).replace(/\r\n?/g, '\n');
+  const manual = keepManual && showing !== String(report.text || '').replace(/\r\n?/g, '\n');
+  tailor.gainText = gainText;
+  tailor.checkedNote = checked;
+  tailor.aiNote = aiNote;
+  paintDraftScore(showing, { manual });
   paintSheets();
   $('#raise-empty').hidden = true;
   $('#raise-settings').hidden = false;
@@ -516,6 +556,8 @@ function computeScore() {
 
   els.results.hidden = false;
   $('#results-empty').hidden = true;
+  const raiseBtn = $('#raise-report');
+  if (raiseBtn) raiseBtn.hidden = false;
   selectTab(reportTabs[0]);
   animateMeters($('.scorecard'));
   if (!tailor || tailor.resume !== resumeText || tailor.jd !== jdText) {
@@ -794,8 +836,266 @@ else setTimeout(prefetchReaders, 300);
 // ------------------------------------------------------------------ state
 
 let saveTimer;
+const TEMPLATE_KEY = 'resume-score:template';
+let themeId = 'classic';
+try {
+  const savedTemplate = localStorage.getItem(TEMPLATE_KEY);
+  if (savedTemplate && resumeThemes().some((theme) => theme.id === savedTemplate)) themeId = savedTemplate;
+} catch { /* storage disabled */ }
+
 function currentTheme() {
-  return $('#resume-theme')?.value || $('#resume-theme-score')?.value || 'classic';
+  return themeId;
+}
+
+const PHOTO_KEY = 'resume-score:photo';
+let photoUrl = '';
+try {
+  const savedPhoto = localStorage.getItem(PHOTO_KEY) || '';
+  if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(savedPhoto)) photoUrl = savedPhoto;
+} catch { /* storage disabled */ }
+
+const paintedHtml = new WeakMap();
+
+const PAPER_KEY = 'resume-score:paper';
+let paperId = 'letter';
+try {
+  const savedPaper = localStorage.getItem(PAPER_KEY);
+  if (paperById(savedPaper).id === savedPaper) paperId = savedPaper;
+} catch { /* storage disabled */ }
+
+function applyPaper(id) {
+  const paper = paperById(id);
+  paperId = paper.id;
+  document.documentElement.setAttribute('data-paper', paper.id);
+  const select = $('#paper-size');
+  if (select && select.value !== paper.id) select.value = paper.id;
+  try { localStorage.setItem(PAPER_KEY, paper.id); } catch { /* storage disabled */ }
+  const format = $('#raise-format');
+  if (format && format.textContent.startsWith('Format:')) {
+    const theme = resumeThemes().find((item) => item.id === currentTheme());
+    if (theme) format.textContent = `Format: ${theme.label} · ${paper.label}`;
+  }
+  relayoutPreviews();
+}
+applyPaper(paperId);
+$('#paper-size')?.addEventListener('change', () => applyPaper($('#paper-size').value));
+
+function themeHasPhoto(id = themeId) {
+  return Boolean(resumeThemes().find((theme) => theme.id === id)?.photo);
+}
+
+function paintPhotoControl() {
+  const show = themeHasPhoto();
+  const btn = $('#photo-upload');
+  const remove = $('#photo-remove');
+  if (btn) {
+    btn.hidden = !show;
+    btn.textContent = photoUrl ? 'Change photo' : 'Upload photo';
+  }
+  if (remove) remove.hidden = !show || !photoUrl;
+}
+
+function selectTheme(id) {
+  if (!resumeThemes().some((theme) => theme.id === id)) return;
+  themeId = id;
+  try { localStorage.setItem(TEMPLATE_KEY, id); } catch { /* storage disabled */ }
+  for (const card of document.querySelectorAll('.template-card')) {
+    const on = card.dataset.theme === id;
+    card.setAttribute('aria-checked', on ? 'true' : 'false');
+    card.tabIndex = on ? 0 : -1;
+  }
+  paintPhotoControl();
+  paintSheets();
+}
+
+function fitPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const blobUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(blobUrl);
+      if (!img.width || !img.height) { reject(new Error('empty image')); return; }
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const scale = Math.max(size / img.width, size / img.height);
+      const sw = size / scale;
+      const sh = size / scale;
+      canvas.getContext('2d').drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, size, size);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(blobUrl);
+      reject(new Error('unreadable image'));
+    };
+    img.src = blobUrl;
+  });
+}
+
+$('#photo-file')?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file || !file.type.startsWith('image/')) return;
+  try { photoUrl = await fitPhoto(file); } catch { return; }
+  try { localStorage.setItem(PHOTO_KEY, photoUrl); } catch { /* quota or storage disabled */ }
+  paintPhotoControl();
+  paintSheets();
+  paintTemplateThumbs();
+});
+$('#photo-remove')?.addEventListener('click', () => {
+  photoUrl = '';
+  try { localStorage.removeItem(PHOTO_KEY); } catch { /* storage disabled */ }
+  paintPhotoControl();
+  paintSheets();
+  paintTemplateThumbs();
+});
+paintPhotoControl();
+
+function pageBoxHeight() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;height:var(--page-h);width:0;';
+  document.body.appendChild(probe);
+  const height = probe.offsetHeight;
+  probe.remove();
+  return height;
+}
+
+function clearPageStyle(sheet) {
+  sheet.style.zoom = '';
+  sheet.style.height = '';
+  sheet.style.minHeight = '';
+  sheet.style.maxHeight = '';
+  sheet.style.overflow = '';
+}
+
+function paginatePreview(wrap) {
+  const sheet = wrap?.querySelector(':scope > .sheet');
+  if (!sheet || wrap.closest('.template-thumb')) return;
+  const pageHeight = pageBoxHeight();
+  if (!pageHeight) return;
+  const sandbox = document.createElement('div');
+  sandbox.className = 'sheet-wrap sheet-measure';
+  const themeClass = sheet.className;
+  try {
+    sandbox.appendChild(sheet);
+    document.body.appendChild(sandbox);
+    sheet.style.zoom = '1';
+    sheet.style.height = 'auto';
+    sheet.style.minHeight = '0';
+    sheet.style.maxHeight = 'none';
+    sheet.style.overflow = 'visible';
+    const main = sheet.querySelector('.sheet-main');
+    const blocks = main ? [...main.children] : [];
+    if (!main || !blocks.length || sheet.scrollHeight <= pageHeight + 1) {
+      clearPageStyle(sheet);
+      return;
+    }
+    for (const block of blocks) block.remove();
+    let currentMain = main;
+    const pages = [sheet];
+    const openPage = () => {
+      const page = document.createElement('div');
+      page.className = `${themeClass} is-continued`;
+      page.style.zoom = '1';
+      page.style.height = 'auto';
+      page.style.minHeight = '0';
+      page.style.maxHeight = 'none';
+      if (themeClass.includes('sheet-rail') || themeClass.includes('sheet-ledger')) {
+        const bar = sheet.querySelector('.sheet-rail-bar');
+        if (bar) page.appendChild(bar.cloneNode(true));
+      }
+      const body = document.createElement('div');
+      body.className = 'sheet-main';
+      page.appendChild(body);
+      sandbox.appendChild(page);
+      pages.push(page);
+      currentMain = body;
+    };
+    for (const block of blocks) {
+      if (!currentMain.childElementCount && block.classList.contains('sheet-gap')) continue;
+      currentMain.appendChild(block);
+      const page = currentMain.parentElement;
+      if (page.scrollHeight <= pageHeight + 1 || currentMain.childElementCount === 1) continue;
+      block.remove();
+      const carry = [block];
+      const prev = currentMain.lastElementChild;
+      if (prev?.classList.contains('sheet-heading')) {
+        prev.remove();
+        carry.unshift(prev);
+      }
+      openPage();
+      for (const node of carry) {
+        if (!currentMain.childElementCount && node.classList.contains('sheet-gap')) continue;
+        currentMain.appendChild(node);
+      }
+    }
+    if (pages.length < 2) {
+      clearPageStyle(sheet);
+      return;
+    }
+    for (const page of pages) {
+      clearPageStyle(page);
+      page.classList.add('is-paged');
+    }
+  } finally {
+    if (sandbox.childNodes.length) wrap.replaceChildren(...sandbox.childNodes);
+    sandbox.remove();
+  }
+}
+
+function showPreview(wrap, html) {
+  if (!wrap) return;
+  if (paintedHtml.get(wrap) === html) return;
+  paintedHtml.set(wrap, html);
+  wrap.innerHTML = html;
+  paginatePreview(wrap);
+}
+
+function relayoutPreviews() {
+  document.querySelectorAll('.sheet-wrap').forEach((wrap) => {
+    if (wrap.classList.contains('sheet-measure')) return;
+    const html = paintedHtml.get(wrap);
+    if (!html) return;
+    wrap.innerHTML = html;
+    paginatePreview(wrap);
+  });
+}
+
+function paintPreview(sheet, text) {
+  showPreview(sheet, text.trim() ? resumePreviewHtml(text, currentTheme(), photoUrl) : '');
+}
+
+function raisedDraftReady() {
+  const draft = readField($('#opt-preview'));
+  const current = inputsText();
+  return Boolean(
+    tailor?.report
+    && draft.trim()
+    && tailor.resume === current.resume
+    && tailor.jd === current.jd
+    && !enoughText(current.resume, current.jd),
+  );
+}
+
+function paintTemplate() {
+  const empty = $('#template-empty');
+  const output = $('#template-output');
+  if (!empty || !output) return;
+  empty.hidden = true;
+  output.hidden = false;
+  paintPreview($('#template-preview'), SAMPLE_RESUME);
+}
+
+function paintAiPreview() {
+  const empty = $('#ai-output-empty');
+  const output = $('#ai-output');
+  if (!empty || !output) return;
+  const text = readField($('#opt-preview'));
+  const ready = raisedDraftReady();
+  empty.hidden = ready;
+  output.hidden = !ready;
+  if (ready) paintPreview($('#ai-preview-sheet'), text);
 }
 
 const surfaceMode = new WeakMap();
@@ -814,7 +1114,7 @@ function paintSheet(area, sheet, editBtn) {
     if (area.value !== value) area.value = value;
   } else {
     const value = readField(area);
-    sheet.innerHTML = value.trim() ? resumePreviewHtml(value, currentTheme()) : '';
+    showPreview(sheet, value.trim() ? resumePreviewHtml(value, currentTheme(), photoUrl) : '');
     sheet.hidden = false;
     area.hidden = true;
     if (area.value !== value) area.value = value;
@@ -828,9 +1128,61 @@ function paintSheet(area, sheet, editBtn) {
   }
 }
 
+function paintEditMeta() {
+  const count = $('#edit-count');
+  if (count) count.textContent = `${wordCount(readField($('#opt-preview')))} words`;
+}
+
+function paintDraftScore(text, { manual = false } = {}) {
+  if (!tailor?.report) return;
+  let next;
+  try { next = analyze(text, tailor.jd); } catch { return; }
+  const gain = next.ats.total - tailor.report.before.total;
+  const after = $('#opt-after');
+  const note = $('#opt-gain');
+  if (after) after.textContent = String(manual ? next.ats.total : tailor.report.after.total);
+  if (note) {
+    if (!manual) note.textContent = `${tailor.gainText || ''}${tailor.checkedNote || ''}`;
+    else if (gain > 0) note.textContent = `Up ${gain} point${gain === 1 ? '' : 's'} on this checker, including your edits.`;
+    else note.textContent = `This draft scores ${next.ats.total} after your edits.`;
+  }
+  const aiEl = $('#opt-ai');
+  if (aiEl) {
+    if (manual && tailor.aiBefore?.aiScore != null) {
+      const aiAfter = detectAi(text);
+      aiEl.hidden = aiAfter.aiScore == null;
+      aiEl.textContent = aiAfter.aiScore == null ? '' : `AI-writing likelihood ${tailor.aiBefore.aiScore}% → ${aiAfter.aiScore}%.`;
+    } else {
+      aiEl.hidden = !tailor.aiNote;
+      aiEl.textContent = tailor.aiNote || '';
+    }
+  }
+  const banner = $('#edit-banner');
+  if (banner) banner.hidden = !manual;
+  const status = $('#opt-status');
+  if (status) status.textContent = manual ? 'Preview shows your edits. Use the suggestion to replace them.' : '';
+  paintEditMeta();
+}
+
+function paintDraftPreview() {
+  const area = $('#opt-preview');
+  const sheet = $('#opt-preview-sheet');
+  if (!sheet) return;
+  const value = readField(area);
+  showPreview(sheet, value.trim() ? resumePreviewHtml(value, currentTheme(), photoUrl) : '');
+  paintEditMeta();
+}
+
 function paintSheets() {
   paintSheet(els.resume, $('#resume-preview'), $('#edit-resume'));
-  paintSheet($('#opt-preview'), $('#opt-preview-sheet'), $('#edit-optimized'));
+  paintDraftPreview();
+  const format = $('#raise-format');
+  if (format) {
+    const theme = resumeThemes().find((item) => item.id === currentTheme());
+    format.textContent = theme ? `Format: ${theme.label} · ${paperById(paperId).label}` : '';
+  }
+  paintTemplate();
+  paintAiPreview();
 }
 
 function setSurfaceMode(area, mode) {
@@ -844,9 +1196,8 @@ function onInput() {
   const before = typedValue.get(els.resume);
   rememberField(els.resume);
   rememberField(els.jd);
-  if (els.resume.value !== before) resumeEditedAt = Date.now();
-  els.resumeCount.textContent = `${wordCount(readField(els.resume))} words`;
-  els.jdCount.textContent = `${wordCount(readField(els.jd))} words`;
+  if (els.resume.value !== before && !(els.resume.hidden || els.resume.hasAttribute('hidden'))) resumeEditedAt = Date.now();
+  paintCounts();
   paintSheets();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
@@ -858,6 +1209,8 @@ els.resume.addEventListener('input', onInput);
 els.jd.addEventListener('input', onInput);
 els.run.addEventListener('click', () => run());
 els.clear.addEventListener('click', () => {
+  const raiseBtn = $('#raise-report');
+  if (raiseBtn) raiseBtn.hidden = true;
   writeField(els.resume, '');
   writeField(els.jd, '');
   draftEditedAt = 0;
@@ -876,9 +1229,10 @@ els.clear.addEventListener('click', () => {
   els.resume.focus();
 });
 $('#goto-score').addEventListener('click', () => selectStep($('#step-tab-score')));
-$('#print').addEventListener('click', () => window.print());
+$('#ai-goto-score')?.addEventListener('click', () => selectStep($('#step-tab-score')));
+$('#ai-goto-raise')?.addEventListener('click', () => selectStep($('#step-tab-raise')));
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id !== 'opt-preview' && $('#step-raise').hidden) run();
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !$('#step-score').hidden && e.target.id !== 'ai-prompt') run();
 });
 function bindResumeSurface(area, editBtn) {
   let gesture = false;
@@ -927,18 +1281,8 @@ function bindResumeSurface(area, editBtn) {
   });
 }
 bindResumeSurface(els.resume, $('#edit-resume'));
-bindResumeSurface($('#opt-preview'), $('#edit-optimized'));
 
 document.addEventListener('change', (e) => {
-  if (e.target.id === 'resume-theme' || e.target.id === 'resume-theme-score') {
-    const other = $(e.target.id === 'resume-theme' ? '#resume-theme-score' : '#resume-theme');
-    const picked = [...e.target.options].find((opt) => opt.selected)?.value || e.target.value;
-    if (other) {
-      for (const opt of other.options) opt.selected = opt.value === picked;
-    }
-    paintSheets();
-    return;
-  }
   if (!tailor) return;
   if (e.target.name === 'raise-offer') {
     const id = e.target.value;
@@ -965,22 +1309,18 @@ document.addEventListener('input', (e) => {
   if (e.target.id !== 'opt-preview' || !tailor?.report) return;
   rememberField(e.target);
   draftEditedAt = Date.now();
-  let next;
-  try { next = analyze(e.target.value, tailor.jd); } catch { return; }
-  const gain = next.ats.total - tailor.report.before.total;
-  const after = $('#opt-after');
-  const note = $('#opt-gain');
-  const status = $('#opt-status');
-  if (after) after.textContent = String(next.ats.total);
-  if (note) note.textContent = gain > 0 ? `Up ${gain} point${gain === 1 ? '' : 's'} on this checker, including your edits.` : `Raised resume scores ${next.ats.total} after your edits.`;
-  const aiEl = $('#opt-ai');
-  if (aiEl && tailor.aiBefore?.aiScore != null) {
-    const aiAfter = detectAi(e.target.value);
-    aiEl.hidden = aiAfter.aiScore == null;
-    aiEl.textContent = aiAfter.aiScore == null ? '' : `AI-writing likelihood ${tailor.aiBefore.aiScore}% → ${aiAfter.aiScore}%.`;
-  }
-  if (status) status.textContent = e.target.value === tailor.report.text ? '' : 'Score updated for your edits. Checking a skill rebuilds the draft from the original resume.';
-  paintSheets();
+  const manual = e.target.value.replace(/\r\n?/g, '\n') !== String(tailor.report.text || '').replace(/\r\n?/g, '\n');
+  paintDraftScore(e.target.value, { manual });
+  paintDraftPreview();
+  paintAiPreview();
+});
+$('#use-suggestion')?.addEventListener('click', () => {
+  if (!tailor?.report) return;
+  writeField($('#opt-preview'), tailor.report.text);
+  draftEditedAt = 0;
+  paintDraftScore(tailor.report.text, { manual: false });
+  paintDraftPreview();
+  paintAiPreview();
 });
 document.addEventListener('click', async (e) => {
   if (e.target.closest('#raise-report, #raise-inline')) { raise(); return; }
@@ -999,8 +1339,7 @@ document.addEventListener('click', async (e) => {
     const kind = saveBtn.id === 'save-docx' ? 'docx' : 'pdf';
     const label = saveBtn.textContent;
     try {
-      const theme = $('#resume-theme')?.value || 'classic';
-      const blob = kind === 'docx' ? resumeToDocx(text, theme) : resumeToPdf(text, theme);
+      const blob = kind === 'docx' ? resumeToDocx(text, currentTheme(), paperId) : resumeToPdf(text, currentTheme(), paperId);
       downloadBlob(blob, resumeFilename(text, kind));
       saveBtn.textContent = 'Saved';
     } catch (err) {
@@ -1026,14 +1365,62 @@ document.addEventListener('click', async (e) => {
   setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
 });
 
-for (const select of [$('#resume-theme'), $('#resume-theme-score')]) {
+function buildTemplates() {
+  const list = $('#template-list');
+  if (!list) return;
   for (const theme of resumeThemes()) {
-    const opt = document.createElement('option');
-    opt.value = theme.id;
-    opt.textContent = theme.label;
-    select.append(opt);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'template-card';
+    btn.dataset.theme = theme.id;
+    btn.setAttribute('role', 'radio');
+    const on = theme.id === themeId;
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    btn.tabIndex = on ? 0 : -1;
+    const thumb = document.createElement('div');
+    thumb.className = 'template-thumb';
+    thumb.setAttribute('aria-hidden', 'true');
+    const clip = document.createElement('div');
+    clip.className = 'template-thumb-clip';
+    const page = document.createElement('div');
+    page.className = 'template-thumb-page';
+    page.innerHTML = resumePreviewHtml(SAMPLE_RESUME, theme.id, photoUrl);
+    clip.append(page);
+    thumb.append(clip);
+    const copy = document.createElement('span');
+    copy.className = 'template-card-copy';
+    const name = document.createElement('span');
+    name.className = 'template-card-name';
+    name.textContent = theme.label;
+    const blurb = document.createElement('span');
+    blurb.className = 'template-card-blurb';
+    blurb.textContent = theme.blurb || '';
+    copy.append(name, blurb);
+    btn.append(thumb, copy);
+    btn.addEventListener('click', () => selectTheme(theme.id));
+    list.append(btn);
+  }
+  list.addEventListener('keydown', (e) => {
+    if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(e.key)) return;
+    const themes = resumeThemes();
+    const idx = Math.max(0, themes.findIndex((theme) => theme.id === themeId));
+    const card = list.querySelector('.template-card');
+    const cols = card ? Math.max(1, Math.round(list.clientWidth / card.getBoundingClientRect().width)) : 1;
+    const step = e.key === 'ArrowDown' || e.key === 'ArrowUp' ? cols : 1;
+    const dir = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
+    const next = (idx + dir * step + themes.length * step) % themes.length;
+    e.preventDefault();
+    selectTheme(themes[next].id);
+    list.querySelector(`[data-theme="${CSS.escape(themes[next].id)}"]`)?.focus();
+  });
+}
+function paintTemplateThumbs() {
+  for (const page of document.querySelectorAll('.template-thumb-page')) {
+    const id = page.closest('[data-theme]')?.dataset.theme;
+    if (id) page.innerHTML = resumePreviewHtml(SAMPLE_RESUME, id, photoUrl);
   }
 }
+buildTemplates();
 
 function scoreDraft(text) {
   writeField($('#opt-preview'), text);
@@ -1110,15 +1497,37 @@ async function loadModels() {
   try {
     fillModels(await fetchFreeModels());
   } catch {
-    const status = $('#ai-update-status');
+    const status = $('#ai-model-status');
     if (status && !status.textContent) status.textContent = 'Showing the saved free-model list. The live list did not load.';
   }
 }
 
-async function applyPrompt(instruction, { rebuild = false } = {}) {
-  const status = $('#ai-update-status');
+function appendChat(role, text) {
+  const thread = $('#ai-thread');
+  if (!thread) return null;
+  const el = document.createElement('div');
+  el.className = `ai-msg ai-msg-${role === 'user' ? 'user' : 'bot'}`;
+  el.textContent = text;
+  thread.append(el);
+  thread.scrollTop = thread.scrollHeight;
+  return el;
+}
+
+async function applyPrompt(instruction, { rebuild = false, chat = false } = {}) {
+  const status = $('#ai-auto-status');
+  let reply = null;
+  const say = (text) => {
+    if (!chat) {
+      if (status) status.textContent = text;
+      return;
+    }
+    if (!reply) reply = appendChat('bot', text);
+    else reply.textContent = text;
+    const thread = $('#ai-thread');
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  };
   if (!tailor?.report) {
-    if (status) status.textContent = 'Score a resume first.';
+    say('Score a resume first.');
     return;
   }
   if (rebuild) {
@@ -1132,25 +1541,25 @@ async function applyPrompt(instruction, { rebuild = false } = {}) {
   buttons.forEach((btn) => { btn.disabled = true; });
   try {
   if (model === 'device') {
-    if (status) status.textContent = 'Checking for an on-device model…';
+    say('Checking for an on-device model…');
     let state = 'unavailable';
     try { state = await modelState(); } catch { state = 'unavailable'; }
     if (state !== 'ready') {
-      if (status) status.textContent = 'This browser has no on-device model. Choose a free model or the built-in editor.';
+      say('This browser has no on-device model. Choose a free model or the built-in editor.');
       return;
     }
-    if (status) status.textContent = 'Updating with the on-device model…';
+    say('Updating with the on-device model…');
     try {
       const next = await reviseWithModel(source, tailor.jd, instruction);
       if (next && keepsFacts(allowed, next)) {
         scoreDraft(next);
-        if (status) status.textContent = 'Updated with the on-device model. Employers, dates, and numbers stayed as written.';
+        say('Updated with the on-device model. Employers, dates, and numbers stayed as written.');
         return;
       }
-      if (status) status.textContent = 'The model draft added facts that are not on the resume, so the built-in draft was kept.';
+      say('The model draft added facts that are not on the resume, so the built-in draft was kept.');
     } catch (err) {
       console.error(err);
-      if (status) status.textContent = 'The on-device model did not answer. The built-in draft was kept.';
+      say('The on-device model did not answer. The built-in draft was kept.');
     }
     return;
   }
@@ -1158,17 +1567,17 @@ async function applyPrompt(instruction, { rebuild = false } = {}) {
     const label = $('#ai-model')?.options?.[$('#ai-model').selectedIndex]?.textContent || model;
     try {
       const next = await reviseWithDownload(model.slice(4), source, tailor.jd, instruction, (text) => {
-        if (status) status.textContent = text;
+        say(text);
       });
       if (next && keepsFacts(allowed, next)) {
         scoreDraft(next);
-        if (status) status.textContent = `Updated with ${label}. Employers, dates, and numbers stayed as written.`;
+        say(`Updated with ${label}. Employers, dates, and numbers stayed as written.`);
         return;
       }
-      if (status) status.textContent = 'That model added facts that are not on the resume, so the draft was kept.';
+      say('That model added facts that are not on the resume, so the draft was kept.');
     } catch (err) {
       console.error(err);
-      if (status) status.textContent = err.message || 'The downloaded model did not answer.';
+      say(err.message || 'The downloaded model did not answer.');
     }
     return;
   }
@@ -1176,31 +1585,31 @@ async function applyPrompt(instruction, { rebuild = false } = {}) {
     const key = $('#ai-key')?.value.trim();
     const label = $('#ai-model')?.options?.[$('#ai-model').selectedIndex]?.textContent || model;
     if (!key) {
-      if (status) status.textContent = 'Paste an OpenRouter key. Free models still need a free key from openrouter.ai/keys. It stays in this browser.';
+      say('Paste an OpenRouter key. Free models still need a free key from openrouter.ai/keys. It stays in this browser.');
       return;
     }
-    if (status) status.textContent = `Updating with ${label}…`;
+    say(`Updating with ${label}…`);
     try {
       const next = await reviseWithRemote(model, key, source, tailor.jd, instruction);
       if (next && keepsFacts(allowed, next)) {
         scoreDraft(next);
-        if (status) status.textContent = `Updated with ${label}. Employers, dates, and numbers stayed as written.`;
+        say(`Updated with ${label}. Employers, dates, and numbers stayed as written.`);
         return;
       }
-      if (status) status.textContent = 'That model added facts that are not on the resume, so the draft was kept.';
+      say('That model added facts that are not on the resume, so the draft was kept.');
     } catch (err) {
       console.error(err);
-      if (status) status.textContent = err.message || 'The model did not answer.';
+      say(err.message || 'The model did not answer.');
     }
     return;
   }
   if (rebuild) {
-    if (status) status.textContent = 'Auto update applied the checked add and update options with the built-in editor.';
+    say('Auto update applied the checked add and update options with the built-in editor.');
     return;
   }
   const local = localRevise(source, instruction);
   if (local.text !== source) scoreDraft(local.text);
-  if (status) status.textContent = local.notes.join(' ');
+  say(local.notes.join(' '));
   } finally {
     buttons.forEach((btn) => { btn.disabled = false; });
   }
@@ -1209,14 +1618,22 @@ async function applyPrompt(instruction, { rebuild = false } = {}) {
 $('#ai-auto')?.addEventListener('click', () => {
   applyPrompt('Raise the match to the job. Keep every employer, school, date, and number. Use the job’s wording only for skills the resume already shows.', { rebuild: true });
 });
-$('#ai-apply')?.addEventListener('click', () => {
-  const instruction = $('#ai-prompt')?.value.trim();
+function sendPrompt(event) {
+  event?.preventDefault();
+  if ($('#ai-apply')?.disabled) return;
+  const field = $('#ai-prompt');
+  const instruction = field?.value.trim();
   if (!instruction) {
-    const status = $('#ai-update-status');
-    if (status) status.textContent = 'Write what to change. You can remove a quoted line, replace a quoted phrase, or ask to shorten long bullets.';
+    appendChat('bot', 'Write what to change. You can remove a quoted line, replace a quoted phrase, or ask to shorten long bullets.');
     return;
   }
-  applyPrompt(instruction);
+  appendChat('user', instruction);
+  if (field) field.value = '';
+  applyPrompt(instruction, { chat: true });
+}
+$('#ai-composer')?.addEventListener('submit', sendPrompt);
+$('#ai-prompt')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) sendPrompt(e);
 });
 $('#ai-model')?.addEventListener('change', () => {
   try { localStorage.setItem(AI_MODEL_KEY, selectedModel()); } catch { /* storage disabled */ }
@@ -1236,6 +1653,7 @@ try {
   if (saved) { writeField(els.resume, saved.resume || ''); writeField(els.jd, saved.jd || ''); }
 } catch { /* ignore corrupt storage */ }
 onInput();
+document.fonts?.ready?.then(() => relayoutPreviews());
 
 const MODE_KEY = 'resume-score:theme';
 function paintMode(mode) {
@@ -1243,9 +1661,10 @@ function paintMode(mode) {
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
   const btn = $('#theme-mode');
   if (!btn) return;
+  const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
   btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
-  btn.textContent = dark ? 'Light' : 'Dark';
-  btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
 }
 paintMode(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
 $('#theme-mode')?.addEventListener('click', () => {

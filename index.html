@@ -4,11 +4,11 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Resume Score — ATS match &amp; writing review</title>
-  <meta name="description" content="Score a resume against a job description, then tailor the wording to raise the ATS match." />
+  <meta name="description" content="Score a resume against a job description, raise the ATS match, and update the wording with AI." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=24" />
+  <link rel="stylesheet" href="css/styles.css?v=46" />
   <script>
     try {
       var savedTheme = localStorage.getItem('resume-score:theme');
@@ -16,6 +16,10 @@
         ? savedTheme
         : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       document.documentElement.setAttribute('data-theme', theme);
+      var savedPaper = localStorage.getItem('resume-score:paper');
+      if (savedPaper === 'a4' || savedPaper === 'legal' || savedPaper === 'letter') {
+        document.documentElement.setAttribute('data-paper', savedPaper);
+      }
     } catch (e) {}
   </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2317202b'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='18' font-weight='700' fill='%23e7edf2' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E" />
@@ -25,10 +29,22 @@
     <div class="wrap masthead-inner">
       <h1>Resume Score</h1>
       <div class="masthead-actions">
-        <button type="button" class="mode-toggle" id="theme-mode" aria-pressed="false">Dark</button>
+        <label class="theme-pick" for="paper-size">Paper
+          <select id="paper-size">
+            <option value="letter">US Letter</option>
+            <option value="a4">A4</option>
+            <option value="legal">US Legal</option>
+          </select>
+        </label>
+        <button type="button" class="mode-toggle" id="theme-mode" aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode">
+          <svg class="mode-icon mode-icon-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M16.2 3.4A8.2 8.2 0 1 0 20.6 15 6.6 6.6 0 0 1 16.2 3.4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <svg class="mode-icon mode-icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
         <div class="steps" id="steps" role="tablist" aria-label="Steps">
         <button role="tab" id="step-tab-score" aria-controls="step-score" aria-selected="true" tabindex="0">Score</button>
         <button role="tab" id="step-tab-raise" aria-controls="step-raise" aria-selected="false" tabindex="-1">Raise</button>
+        <button role="tab" id="step-tab-ai" aria-controls="step-ai" aria-selected="false" tabindex="-1">AI</button>
+        <button role="tab" id="step-tab-template" aria-controls="step-template" aria-selected="false" tabindex="-1">Template</button>
         </div>
       </div>
     </div>
@@ -54,9 +70,6 @@
             <p class="read-panel-pct" id="read-progress-pct">0%</p>
           </div>
           <div class="field-foot">
-            <label class="theme-pick" for="resume-theme-score">Template
-              <select id="resume-theme-score"></select>
-            </label>
             <label class="btn btn-small btn-ghost" for="resume-file">Upload .pdf / .docx / .txt</label>
             <button class="btn btn-small btn-ghost" id="edit-resume" type="button" hidden>Edit text</button>
             <input type="file" id="resume-file" accept=".pdf,.docx,.txt,.md,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
@@ -64,15 +77,6 @@
           </div>
         </div>
       </section>
-
-      <div class="rail" aria-label="Score actions">
-        <button class="rail-btn rail-btn-primary" id="run" type="button" aria-label="Score resume" title="Score resume">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12.5 9.2 16.7 19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-        <button class="rail-btn" id="clear" type="button" aria-label="Clear" title="Clear">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-        </button>
-      </div>
 
       <div class="stage">
         <div class="field" id="jd-field">
@@ -84,20 +88,20 @@
         </div>
         <p class="privacy">Runs entirely in your browser. Nothing is uploaded. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to score.</p>
 
+        <div class="results-head">
+          <div class="results-actions">
+            <button class="btn btn-small" id="score-report" type="button">Score</button>
+            <button class="btn btn-small" id="clear-report" type="button">Clear</button>
+            <button class="btn btn-small" id="raise-report" type="button" hidden>Raise this score</button>
+          </div>
+        </div>
+
         <div id="results-empty" class="results-empty">
           <p class="kicker">Score</p>
           <h2>The match appears here</h2>
           <p>Add the original resume and the job description, then score the match.</p>
         </div>
         <section id="results" class="results" hidden aria-live="polite">
-          <div class="results-head">
-            <h2>Score</h2>
-            <div class="results-actions">
-              <button class="btn btn-small btn-accent" id="raise-report" type="button">Raise this score</button>
-              <button class="btn btn-small btn-ghost" id="print" type="button">Print report</button>
-            </div>
-          </div>
-
           <div class="tabs" id="report-tabs" role="tablist" aria-label="Report sections">
             <button role="tab" id="tab-match" aria-controls="panel-match" aria-selected="true">Match scores</button>
             <button role="tab" id="tab-breakdown" aria-controls="panel-breakdown" aria-selected="false">Breakdown</button>
@@ -135,9 +139,10 @@
         </div>
         <div id="raise-settings" hidden>
           <div class="tabs" id="raise-tabs" role="tablist" aria-label="Raised resume details">
-            <button role="tab" id="raise-tab-score" aria-controls="raise-pane-score" aria-selected="true">Score</button>
-            <button role="tab" id="raise-tab-skills" aria-controls="raise-pane-skills" aria-selected="false">Skills</button>
-            <button role="tab" id="raise-tab-changes" aria-controls="raise-pane-changes" aria-selected="false">Changes</button>
+            <button role="tab" id="raise-tab-score" aria-controls="raise-pane-score" aria-selected="true" tabindex="0">Score</button>
+            <button role="tab" id="raise-tab-skills" aria-controls="raise-pane-skills" aria-selected="false" tabindex="-1">Skills</button>
+            <button role="tab" id="raise-tab-changes" aria-controls="raise-pane-changes" aria-selected="false" tabindex="-1">Changes</button>
+            <button role="tab" id="raise-tab-edit" aria-controls="raise-pane-edit" aria-selected="false" tabindex="-1">Edit</button>
           </div>
           <div class="raise-pane" id="raise-pane-score" role="tabpanel" aria-labelledby="raise-tab-score">
             <h2 class="raise-title">Reported score</h2>
@@ -153,39 +158,31 @@
           <div class="raise-pane" id="raise-pane-skills" role="tabpanel" aria-labelledby="raise-tab-skills" hidden>
             <div class="raise-block">
               <h2>Raising settings</h2>
-              <p class="hint">Check a skill only if you have used it. Checking rebuilds the draft from your original resume and adds the skill to the Skills list, not to a bullet. Employers, dates, degrees, and numbers stay as written.</p>
+              <p class="hint">Check a skill only if you have used it. It is added to the Skills list, not to a bullet. Your manual edits stay in Edit until you use the new suggestion.</p>
               <div id="raise-gaps"></div>
             </div>
           </div>
           <div class="raise-pane" id="raise-pane-changes" role="tabpanel" aria-labelledby="raise-tab-changes" hidden>
             <div id="raise-edits"></div>
           </div>
+          <div class="raise-pane" id="raise-pane-edit" role="tabpanel" aria-labelledby="raise-tab-edit" hidden>
+            <div class="raise-edit-head">
+              <h2 class="raise-title">Manual edit</h2>
+              <span class="count" id="edit-count">0 words</span>
+            </div>
+            <p class="hint">Change the wording here. The preview updates as you type. Leave employers, dates, degrees, and numbers as written.</p>
+            <div class="edit-banner" id="edit-banner" hidden>
+              <p>Your edits are kept. A new suggestion is ready.</p>
+              <button class="btn btn-small" id="use-suggestion" type="button">Use suggestion</button>
+            </div>
+            <textarea id="opt-preview" class="raise-editor" spellcheck="false" aria-label="Manual resume edit"></textarea>
+          </div>
           <div class="raise-actions">
-            <label class="theme-pick" for="resume-theme">Template
-              <select id="resume-theme"></select>
-            </label>
             <button class="btn btn-small btn-primary" id="use-optimized" type="button">Use this resume</button>
-            <button class="btn btn-small btn-ghost" id="edit-optimized" type="button" hidden>Edit text</button>
             <button class="btn btn-small" id="save-docx" type="button">Save .docx</button>
             <button class="btn btn-small" id="save-pdf" type="button">Save .pdf</button>
             <button class="btn btn-small" id="copy-optimized" type="button">Copy</button>
             <p class="opt-status" id="opt-status" role="status"></p>
-          </div>
-          <div class="ai-box" id="ai-box">
-            <h3>Update with AI</h3>
-            <p class="hint">Auto update applies the checked add and update options, then follows the prompt with the model you select. A downloaded model stays in this browser.</p>
-            <label class="theme-pick" for="ai-model">Model
-              <select id="ai-model"></select>
-            </label>
-            <p class="hint" id="ai-model-note"></p>
-            <label class="ai-prompt-label" id="ai-key-field" for="ai-key" hidden>OpenRouter key
-              <input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="Free key from openrouter.ai/keys" />
-            </label>
-            <button class="btn btn-small btn-accent" id="ai-auto" type="button">Auto update</button>
-            <label class="ai-prompt-label" for="ai-prompt">Prompt</label>
-            <textarea id="ai-prompt" spellcheck="false" placeholder="Shorten the long bullets. Remove &quot;passionate about leveraging&quot;. Keep every employer, date, and number."></textarea>
-            <button class="btn btn-small" id="ai-apply" type="button">Update with prompt</button>
-            <p class="opt-status" id="ai-update-status" role="status"></p>
           </div>
         </div>
       </section>
@@ -197,8 +194,91 @@
           <p>After a score, this tab builds a resume aimed at that posting.</p>
         </div>
         <section id="raise-output" hidden aria-live="polite">
-          <div class="sheet-wrap" id="opt-preview-sheet" hidden></div>
-          <textarea id="opt-preview" class="raise-preview" spellcheck="false" aria-label="Raised resume"></textarea>
+          <div class="preview-bar">
+            <p class="template-note">Preview</p>
+            <p class="template-note" id="raise-format"></p>
+          </div>
+          <div class="sheet-wrap" id="opt-preview-sheet"></div>
+        </section>
+      </div>
+    </div>
+
+    <div id="step-ai" class="workspace ai-workspace" role="tabpanel" aria-labelledby="step-tab-ai" hidden>
+      <section class="inputs" aria-label="AI update">
+        <div class="ai-box" id="ai-box">
+          <div class="ai-setup">
+            <h2 class="raise-title">Update with AI</h2>
+            <label class="theme-pick" for="ai-model">Model
+              <select id="ai-model"></select>
+            </label>
+            <p class="hint" id="ai-model-note"></p>
+            <p class="hint" id="ai-model-status" role="status"></p>
+            <label class="ai-prompt-label" id="ai-key-field" for="ai-key" hidden>OpenRouter key
+              <input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="Free key from openrouter.ai/keys" />
+            </label>
+          </div>
+          <div class="tabs" id="ai-tabs" role="tablist" aria-label="AI update">
+            <button role="tab" id="ai-tab-auto" aria-controls="ai-pane-auto" aria-selected="true" tabindex="0">Auto update</button>
+            <button role="tab" id="ai-tab-prompt" aria-controls="ai-pane-prompt" aria-selected="false" tabindex="-1">Prompt update</button>
+          </div>
+          <div class="ai-pane" id="ai-pane-auto" role="tabpanel" aria-labelledby="ai-tab-auto">
+            <p class="hint">Applies the checked add and update options, then rewrites the draft toward the job. Employers, dates, and numbers stay as written.</p>
+            <button class="btn btn-small" id="ai-auto" type="button">Auto update</button>
+            <p class="opt-status" id="ai-auto-status" role="status"></p>
+          </div>
+          <div class="ai-chat ai-pane" id="ai-pane-prompt" role="tabpanel" aria-labelledby="ai-tab-prompt" hidden>
+            <div class="ai-thread" id="ai-thread" aria-live="polite">
+              <div class="ai-msg ai-msg-bot">Tell me what to change. You can remove a quoted line, replace a phrase, or ask to shorten long bullets.</div>
+            </div>
+            <form class="ai-composer" id="ai-composer">
+              <textarea id="ai-prompt" rows="1" spellcheck="false" aria-label="Prompt" placeholder="Shorten the long bullets. Remove &quot;passionate about leveraging&quot;."></textarea>
+              <button class="ai-send" id="ai-apply" type="submit" aria-label="Send">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+      <div class="stage">
+        <div id="ai-output-empty" class="results-empty">
+          <p class="kicker">Draft</p>
+          <h2>The updated resume appears here</h2>
+          <p>Score a resume, then use Auto update or send a prompt. The draft on Raise updates with it.</p>
+          <button class="btn btn-small" id="ai-goto-score" type="button">Go to Score</button>
+        </div>
+        <section id="ai-output" hidden aria-live="polite">
+          <div class="preview-bar">
+            <p class="template-note">Raised resume</p>
+            <button class="btn btn-small" id="ai-goto-raise" type="button">Edit on Raise</button>
+          </div>
+          <div class="sheet-wrap" id="ai-preview-sheet"></div>
+        </section>
+      </div>
+    </div>
+
+    <div id="step-template" class="workspace template-workspace" role="tabpanel" aria-labelledby="step-tab-template" hidden>
+      <section class="inputs" aria-label="Resume templates">
+        <div class="field template-field">
+          <div class="field-head">
+            <label id="template-label">Template</label>
+            <span class="photo-actions">
+              <label class="btn btn-small" id="photo-upload" for="photo-file" hidden>Upload photo</label>
+              <button class="btn btn-small" id="photo-remove" type="button" hidden>Remove photo</button>
+              <input type="file" id="photo-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+            </span>
+          </div>
+          <div class="template-list" id="template-list" role="radiogroup" aria-labelledby="template-label"></div>
+        </div>
+      </section>
+      <div class="stage">
+        <div id="template-empty" class="results-empty">
+          <p class="kicker">Template</p>
+          <h2>The resume appears here</h2>
+          <p>Paste a resume on Score. The format you pick is used for the preview and for Save .docx and .pdf.</p>
+        </div>
+        <section id="template-output" hidden aria-live="polite">
+          <p class="template-note" id="template-source">Example resume, shown in full. Save .docx and .pdf on Raise use your resume.</p>
+          <div class="sheet-wrap" id="template-preview"></div>
         </section>
       </div>
     </div>
@@ -208,6 +288,6 @@
     <p>Scores are estimates. Real ATS products differ, and the AI-writing check looks for stylistic patterns; it is not proof of authorship. Only add skills you genuinely have.</p>
   </footer>
 
-  <script type="module" src="js/v27/main.js"></script>
+  <script type="module" src="js/v49/main.js"></script>
 </body>
 </html>
